@@ -1,0 +1,8 @@
+streamlit
+numpy
+pandas
+pillow
+torch
+torchvision
+grad-cam
+opencv-python-headless
