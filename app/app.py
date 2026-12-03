@@ -1,7 +1,14 @@
 from pathlib import Path
+import sys
+
+import cv2
 import numpy as np
 import pandas as pd
+from PIL import Image
+from pytorch_grad_cam import GradCAM
+from pytorch_grad_cam.utils.model_targets import ClassifierOutputTarget
 import streamlit as st
+import torch
 
 st.set_page_config(page_title="UnCXR", layout="wide")
 
@@ -69,10 +76,56 @@ prob_df = pd.DataFrame({
 st.dataframe(prob_df, use_container_width=True)
 
 if uploaded_file is not None:
-    st.image(uploaded_file, caption="Uploaded Chest X-Ray", width="stretch")
+    st.image(uploaded_file, caption="Uploaded Chest X-Ray", use_container_width=True)
 
-heatmap_path = RESULTS_DIR / "good_vs_bad_heatmaps.png"
+st.subheader("Grad-CAM Explainability")
+
 if badge == "High Uncertainty":
     st.warning("Heatmap hidden due to High Uncertainty.")
-elif heatmap_path.exists():
-    st.image(str(heatmap_path), caption="Grad-CAM Localization Reference", width="stretch")
+elif uploaded_file is not None:
+    try:
+        src_path = str(BASE_DIR / "src")
+        if src_path not in sys.path:
+            sys.path.append(src_path)
+        from explainability_iou import build_model
+
+        model = build_model(num_classes=len(DISEASES), dropout_rate=0.2)
+        model.eval()
+
+        img_pil = Image.open(uploaded_file).convert("RGB")
+        img_resized = img_pil.resize((224, 224))
+        img_np = np.array(img_resized, dtype=np.float32) / 255.0
+
+        mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+        std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+        tensor_img = (
+            torch.from_numpy(((img_np - mean) / std).transpose(2, 0, 1))
+            .unsqueeze(0)
+            .float()
+        )
+
+        target_layers = [model.features[-1]]
+        top_idx = int(np.argmax(probs)) if np.any(probs > 0) else 0
+
+        with GradCAM(model=model, target_layers=target_layers) as cam:
+            grayscale_cam = cam(
+                input_tensor=tensor_img,
+                targets=[ClassifierOutputTarget(top_idx)],
+            )[0, :]
+
+        heatmap_color = cv2.applyColorMap(
+            np.uint8(255 * grayscale_cam),
+            cv2.COLORMAP_JET,
+        )
+        heatmap_rgb = cv2.cvtColor(heatmap_color, cv2.COLOR_BGR2RGB) / 255.0
+        overlay = np.clip(0.6 * img_np + 0.4 * heatmap_rgb, 0.0, 1.0)
+
+        st.image(
+            (overlay * 255).astype(np.uint8),
+            caption=f"Grad-CAM Overlay ({DISEASES[top_idx]})",
+            use_container_width=True,
+        )
+    except Exception as exc:
+        st.info(f"Grad-CAM overlay unavailable in this environment: {exc}")
+else:
+    st.info(f"Upload a Chest X-Ray image (PNG/JPG) to view Grad-CAM for {badge}.")
