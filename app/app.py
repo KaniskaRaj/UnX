@@ -553,3 +553,33 @@ else:
             f"""
             <div class="triage-banner {banner_cls} reveal-1">
                 <div class="pulse-dot {dot_cls}"></div>
+                <div>
+                    <div style="font-weight:700; font-size:1.02rem;">{title_msg} (Test Index #{sample_idx})</div>
+                    <div style="font-size:0.86rem; opacity:0.9;">
+                        MC Dropout Uncertainty Score: <b>{unc_score:.4f}</b> &nbsp;•&nbsp;
+                        Cut-offs: Low &lt; <b>{low_cut:.4f}</b> &lt; Medium &lt; <b>{high_cut:.4f}</b>
+                    </div>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        st.markdown('<div class="glass-card reveal-2">', unsafe_allow_html=True)
+        st.markdown(f"#### Pre-Computed MC Probabilities (Sample #{sample_idx})")
+        render_probability_bars(probs)
+        st.markdown("</div>", unsafe_allow_html=True)
+        st.caption(
+            f"Switch to 'Upload Chest X-Ray (Live Inference)' above to run live Grad-CAM overlays."
+        )
+
+# ==========================================
+# 5. STUDY BENCHMARK CONTEXT EXPANDER
+# ==========================================
+st.write("")
+st.markdown('<div id="benchmark-section"></div>', unsafe_allow_html=True)
+with st.expander("📊 Study Calibration & Selective Localization Context (NIH ChestX-ray14 & CheXpert OOD)", expanded=False):
+    b1, b2, b3 = st.columns(3)
+    b1.metric("Mean Grad-CAM IoU (100% Coverage)", "0.2404", "Baseline n = 697 boxed scans")
+    b2.metric("Mean Grad-CAM IoU (80% Coverage)", "0.2629", "+0.0225 gain via uncertainty gating")
+    b3.metric("Top Error-Detection Method", "Temp. Scaling", "AUPRC 0.4818 | Spearman ρ = 0.3404")
