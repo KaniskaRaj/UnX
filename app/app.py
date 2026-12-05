@@ -722,13 +722,13 @@ with st.sidebar:
     st.caption("DenseNet-121 • Clinical Triage & Explainability")
     st.divider()
 
-    disease_thresh_pct = st.slider(
+  disease_thresh_pct = st.slider(
         "Pathology Detection Threshold (%)",
-        min_value=5.0,
-        max_value=80.0,
-        value=25.0,
-        step=2.5,
-        help="Scans with all calibrated probabilities below this threshold are classified as Normal.",
+        min_value=0.5,
+        max_value=30.0,
+        value=3.0,
+        step=0.5,
+        help="Calibrated NIH ChestX-ray14 probabilities reflect true prevalence; scans below this cutoff are classified as Normal.",
     )
     high_gate_pct = st.slider(
         "Uncertainty Abstention Gate (%)",
@@ -923,17 +923,22 @@ else:
                 st.markdown('<div class="panel-title"><span>Input Radiograph</span><span class="mono" style="font-size:0.75rem; opacity:0.7;">224×224</span></div>', unsafe_allow_html=True)
                 st.image(img_pil, caption=uploaded_file.name, use_container_width=True)
 
-        with col_cam:
+     with col_cam:
             with st.container(border=True):
-                st.markdown(f'<div class="panel-title"><span>Grad-CAM Saliency</span><span class="mono" style="font-size:0.75rem; color:#38bdf8;">{DISEASES[active_idx].upper()}</span></div>', unsafe_allow_html=True)
+                cam_badge = "NONE (NORMAL)" if (is_normal and target_choice == "Auto (Major Finding)") else DISEASES[active_idx].upper()
+                st.markdown(f'<div class="panel-title"><span>Grad-CAM Saliency</span><span class="mono" style="font-size:0.75rem; color:#38bdf8;">{cam_badge}</span></div>', unsafe_allow_html=True)
                 if badge == "High Uncertainty" and not force_cam:
                     st.warning(
                         f"Heatmap suppressed due to High Uncertainty ({ts_pct:.1f}% > {high_gate_pct:.1f}% gate). "
                         "Enable 'Override High-Uncertainty Heatmap Gate' in the sidebar to inspect."
                     )
+                elif is_normal and target_choice == "Auto (Major Finding)" and not force_cam:
+                    st.success(
+                        f"No pathology heatmap generated — scan classified as **Normal** "
+                        f"(all 7 calibrated probabilities < {disease_thresh_pct:.1f}% threshold). "
+                        "Select a specific condition under **Grad-CAM Target Pathology** in the sidebar to inspect sub-threshold saliency."
+                    )
                 else:
-                    if is_normal and target_choice == "Auto (Major Finding)":
-                        st.caption(f"Normal scan (< {disease_thresh_pct:.1f}%); showing sub-threshold activation for {DISEASES[active_idx]}.")
                     try:
                         overlay_uint8 = generate_gradcam_overlay(
                             cam_model=primary_cam_model,
@@ -949,7 +954,6 @@ else:
                         )
                     except Exception as exc:
                         st.info(f"Grad-CAM overlay unavailable: {exc}")
-
     # ==========================================
     # TAB 2: ANIMATED RADIAL UNCERTAINTY GAUGES
     # ==========================================
