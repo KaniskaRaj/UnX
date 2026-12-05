@@ -722,7 +722,7 @@ with st.sidebar:
     st.caption("DenseNet-121 • Clinical Triage & Explainability")
     st.divider()
 
-  disease_thresh_pct = st.slider(
+    disease_thresh_pct = st.slider(
         "Pathology Detection Threshold (%)",
         min_value=0.5,
         max_value=30.0,
@@ -923,7 +923,7 @@ else:
                 st.markdown('<div class="panel-title"><span>Input Radiograph</span><span class="mono" style="font-size:0.75rem; opacity:0.7;">224×224</span></div>', unsafe_allow_html=True)
                 st.image(img_pil, caption=uploaded_file.name, use_container_width=True)
 
-     with col_cam:
+        with col_cam:
             with st.container(border=True):
                 cam_badge = "NONE (NORMAL)" if (is_normal and target_choice == "Auto (Major Finding)") else DISEASES[active_idx].upper()
                 st.markdown(f'<div class="panel-title"><span>Grad-CAM Saliency</span><span class="mono" style="font-size:0.75rem; color:#38bdf8;">{cam_badge}</span></div>', unsafe_allow_html=True)
@@ -954,6 +954,7 @@ else:
                         )
                     except Exception as exc:
                         st.info(f"Grad-CAM overlay unavailable: {exc}")
+
     # ==========================================
     # TAB 2: ANIMATED RADIAL UNCERTAINTY GAUGES
     # ==========================================
@@ -1016,7 +1017,7 @@ else:
         )
         rev_probs = rev_res["cal_probs"]
 
-        r1, r2, r3 = st.columns([1.0, 1.0, 1.25], gap="medium")
+        r1, r2, r3 = st.columns([0.95, 0.95, 1.4], gap="medium")
         with r1:
             with st.container(border=True):
                 st.markdown('<div class="panel-title"><span>Original Grad-CAM</span><span class="mono" style="font-size:0.74rem; opacity:0.7;">CANONICAL</span></div>', unsafe_allow_html=True)
