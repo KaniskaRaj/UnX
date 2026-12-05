@@ -86,30 +86,6 @@ st.markdown(
         font-size: 0.92rem !important;
     }
 
-    /* Quick-Scroll Pills */
-    .nav-pills {
-        display: flex;
-        gap: 8px;
-        flex-wrap: wrap;
-        margin-bottom: 1.2rem;
-    }
-    .nav-pill {
-        text-decoration: none !important;
-        color: var(--text-color) !important;
-        background: var(--secondary-background-color);
-        border: 1px solid rgba(128, 128, 128, 0.25);
-        padding: 6px 14px;
-        border-radius: 999px;
-        font-size: 0.82rem;
-        font-weight: 500;
-        transition: all 0.2s ease;
-    }
-    .nav-pill:hover {
-        border-color: #0284c7;
-        color: #0284c7 !important;
-        transform: translateY(-2px);
-    }
-
     /* Theme-Adaptive Cards */
     .glass-card {
         background: var(--secondary-background-color);
@@ -248,7 +224,7 @@ def _extract_state_dict(ckpt):
 
 
 @st.cache_resource
-def load_ensemble_models():
+def load_ensemble_models(seeds=ENSEMBLE_SEEDS):
     src_path = str(BASE_DIR / "src")
     if src_path not in sys.path:
         sys.path.append(src_path)
@@ -258,7 +234,8 @@ def load_ensemble_models():
     models_by_seed = {}
     status = {}
 
-    for seed, url in RELEASE_URLS.items():
+    for seed in seeds:
+        url = RELEASE_URLS[seed]
         ckpt_path = CKPT_DIR / f"seed{seed}.pt"
         downloaded_or_present = ckpt_path.exists()
         if not downloaded_or_present:
@@ -336,31 +313,33 @@ def run_all_uncertainty_methods(
 ) -> dict:
     """
     Uses Seed 10 as the primary model for calibrated probabilities, Temperature Scaling,
-    MC Dropout, and Grad-CAM, while using all 3 ensemble checkpoints (10, 20, 30)
+    MC Dropout, and Grad-CAM, while using all active ensemble checkpoints (10, 20, 30)
     to compute Deep Ensemble epistemic disagreement.
     """
-    primary_model = models_by_seed[PRIMARY_SEED]
+    loaded_seeds = [s for s in ENSEMBLE_SEEDS if s in models_by_seed]
+    primary_seed = PRIMARY_SEED if PRIMARY_SEED in models_by_seed else loaded_seeds[0]
+    primary_model = models_by_seed[primary_seed]
 
     raw_logits_by_seed = {}
     with torch.no_grad():
-        for seed in ENSEMBLE_SEEDS:
+        for seed in loaded_seeds:
             models_by_seed[seed].eval()
             raw_logits_by_seed[seed] = models_by_seed[seed](tensor_img).squeeze(0).cpu().numpy()
 
-    logits_primary = raw_logits_by_seed[PRIMARY_SEED]
+    logits_primary = raw_logits_by_seed[primary_seed]
 
-    # Calibrated Disease Probabilities (Per-Class Platt on Seed 10 -> ~97% ECE reduction)
+    # Calibrated Disease Probabilities (Per-Class Platt on Primary Model -> ~97% ECE reduction)
     if platt_ab is not None:
         a10, b10 = platt_ab
         cal_probs = _sigmoid_np(a10 * logits_primary + b10)
     else:
         cal_probs = _sigmoid_np(logits_primary / TEMP_SCALAR)
 
-    # 1. Temperature Scaling Uncertainty (%) — Primary model (Rank #1 in benchmark)
+    # 1. Temperature Scaling Uncertainty (%) — Primary Model (Rank #1 in benchmark)
     ts_probs = _sigmoid_np(logits_primary / TEMP_SCALAR)
     ts_unc_pct = _binary_entropy_pct(ts_probs)
 
-    # 2. MC Dropout Uncertainty (%) — 20 Stochastic Forward Passes on primary model (Rank #2)
+    # 2. MC Dropout Uncertainty (%) — 20 Stochastic Forward Passes on Primary Model (Rank #2)
     primary_model.eval()
     _enable_dropout(primary_model)
     mc_samples = []
@@ -380,7 +359,7 @@ def run_all_uncertainty_methods(
 
     # 3. Deep Ensemble Uncertainty (%) — Cross-model disagreement across all 3 models (Rank #3)
     ens_stack = np.stack(
-        [_sigmoid_np(raw_logits_by_seed[s] / TEMP_SCALAR) for s in ENSEMBLE_SEEDS],
+        [_sigmoid_np(raw_logits_by_seed[s] / TEMP_SCALAR) for s in loaded_seeds],
         axis=0,
     )  # [3, 7]
     ens_std = float(np.mean(np.std(ens_stack, axis=0)))
@@ -393,6 +372,7 @@ def run_all_uncertainty_methods(
         "mc_raw_std": mc_std,
         "ens_unc_pct": ens_unc_pct,
         "ens_raw_std": ens_std,
+        "active_ensemble_count": len(loaded_seeds),
     }
 
 
@@ -403,7 +383,7 @@ def generate_gradcam_overlay(
     target_idx: int,
     suppress_air: bool = True,
 ) -> np.ndarray:
-    """Compute Grad-CAM on primary Seed 10 with optional air-background suppression."""
+    """Compute Grad-CAM on primary model with optional air-background suppression."""
     cam_model.eval()
     target_layers = [cam_model.features[-1]]
 
@@ -472,7 +452,7 @@ def render_probability_bars(probs: np.ndarray):
     st.markdown(bars_html, unsafe_allow_html=True)
 
 
-models_by_seed, ckpt_status = load_ensemble_models()
+models_by_seed, ckpt_status = load_ensemble_models(ENSEMBLE_SEEDS)
 platt_ab = load_primary_platt_params()
 
 # ==========================================
@@ -514,11 +494,6 @@ with st.sidebar:
         value=True,
         help="Masks pure-black air margins outside the chest silhouette while preserving outer lung fields.",
     )
-    compare_reversed = st.checkbox(
-        "Compare with Horizontally Reversed X-Ray (Flip Audit)",
-        value=False,
-        help="Mirrors the radiograph left-to-right to evaluate anatomical lateralization, uncertainty shift, and Grad-CAM focus.",
-    )
     force_cam = st.checkbox(
         "Override High-Uncertainty Heatmap Gate",
         value=False,
@@ -534,7 +509,7 @@ with st.sidebar:
     st.warning("⚠️ **Research prototype, not for clinical use.**")
 
 # ==========================================
-# 4. CHEST X-RAY UPLOAD & LIVE ANALYSIS
+# 4. CHEST X-RAY UPLOAD & TABBED WORKSPACE
 # ==========================================
 uploaded_file = st.file_uploader(
     "Upload a Chest X-Ray image (PNG / JPG)",
@@ -548,9 +523,9 @@ if uploaded_file is None:
             <div style="font-size:2.1rem; margin-bottom:0.4rem;">🩻</div>
             <div style="font-size:1.12rem; font-weight:700; margin-bottom:0.35rem;">Ready for Chest X-Ray Analysis</div>
             <div style="opacity:0.8; max-width:560px; margin:0 auto; font-size:0.9rem;">
-                Upload a PNG or JPG chest radiograph above to compute Per-Class Platt calibrated disease
-                probabilities, separate uncertainty percentages across Temperature Scaling, MC Dropout, and
-                3-Model Deep Ensemble, and Grad-CAM spatial localization.
+                Upload a PNG or JPG chest radiograph above to inspect Per-Class Platt calibrated disease
+                probabilities, Grad-CAM localization, multi-method uncertainty breakdown, and the
+                Left-Right Reversal audit across clean tabs.
             </div>
         </div>
         """,
@@ -569,27 +544,14 @@ else:
         ens_pct = res["ens_unc_pct"]
         status.update(label="Analysis complete", state="complete")
 
-    # Smooth-scroll anchor navigation pills
-    st.markdown(
-        """
-        <div class="nav-pills reveal-1">
-            <a class="nav-pill" href="#triage-section">1. Safety Triage</a>
-            <a class="nav-pill" href="#uq-methods-section">2. Uncertainty Breakdown (3 Methods)</a>
-            <a class="nav-pill" href="#imaging-section">3. Radiograph & Grad-CAM</a>
-            <a class="nav-pill" href="#probabilities-section">4. Calibrated Probabilities</a>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    # --- SECTION 1: SAFETY TRIAGE BANNER ---
-    st.markdown('<div id="triage-section"></div>', unsafe_allow_html=True)
     badge, banner_cls, dot_cls, title_msg = classify_triage_tier(
         ts_pct, low_cutoff_pct=55.0, high_cutoff_pct=high_gate_pct
     )
     top_idx = int(np.argmax(probs)) if np.any(probs > 0) else 0
     active_idx = top_idx if target_choice == "Auto (Top Prediction)" else DISEASES.index(target_choice)
+    primary_cam_model = models_by_seed.get(PRIMARY_SEED, next(iter(models_by_seed.values())))
 
+    # Persistent Safety Triage Banner above Tabs
     st.markdown(
         f"""
         <div class="triage-banner {banner_cls} reveal-1">
@@ -607,107 +569,119 @@ else:
         unsafe_allow_html=True,
     )
 
-    # --- SECTION 2: SEPARATE UNCERTAINTY PERCENTAGES (3 METHODS) ---
-    st.markdown('<div id="uq-methods-section"></div>', unsafe_allow_html=True)
-    st.markdown("#### Uncertainty Quantification Breakdown (%)")
-    u1, u2, u3 = st.columns(3, gap="medium")
+    tab_diag, tab_uq, tab_flip, tab_bench = st.tabs([
+        "🩻 Diagnosis & Grad-CAM",
+        "📊 Uncertainty Breakdown (3 Methods)",
+        "🔄 Left-Right Reversal Audit",
+        "📈 Study Benchmarks",
+    ])
 
-    with u1:
-        st.markdown(
-            f"""
-            <div class="method-card reveal-1" style="border-top-color:#0284c7;">
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <span style="font-size:0.78rem; font-weight:700; text-transform:uppercase; opacity:0.75;">Temperature Scaling</span>
-                    <span class="rank-pill" style="background:#e0f2fe; color:#0369a1;">Rank #1 • AUPRC 0.4818</span>
-                </div>
-                <div style="font-size:2.05rem; font-weight:800; color:#0284c7; margin:6px 0 2px 0;">{ts_pct:.1f}%</div>
-                <div style="font-size:0.82rem; opacity:0.82;">Calibrated Predictive Entropy (T = {TEMP_SCALAR})</div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+    # ==========================================
+    # TAB 1: DIAGNOSIS & GRAD-CAM
+    # ==========================================
+    with tab_diag:
+        col_scan, col_cam, col_probs = st.columns([1.05, 1.05, 1.15], gap="medium")
 
-    with u2:
-        st.markdown(
-            f"""
-            <div class="method-card reveal-2" style="border-top-color:#7c3aed;">
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <span style="font-size:0.78rem; font-weight:700; text-transform:uppercase; opacity:0.75;">MC Dropout (20 Passes)</span>
-                    <span class="rank-pill" style="background:#ede9fe; color:#5b21b6;">Rank #2 • AUPRC 0.4415</span>
-                </div>
-                <div style="font-size:2.05rem; font-weight:800; color:#7c3aed; margin:6px 0 2px 0;">{mc_pct:.1f}%</div>
-                <div style="font-size:0.82rem; opacity:0.82;">Stochastic Epistemic Std: <code>{res['mc_raw_std']:.4f}</code></div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+        with col_scan:
+            st.markdown('<div class="glass-card reveal-1">', unsafe_allow_html=True)
+            st.markdown("#### Uploaded Chest X-Ray")
+            st.image(img_pil, caption=f"Input: {uploaded_file.name} (224×224×3)", use_container_width=True)
+            st.markdown("</div>", unsafe_allow_html=True)
 
-    with u3:
-        st.markdown(
-            f"""
-            <div class="method-card reveal-3" style="border-top-color:#0d9488;">
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <span style="font-size:0.78rem; font-weight:700; text-transform:uppercase; opacity:0.75;">Deep Ensemble (3 Models)</span>
-                    <span class="rank-pill" style="background:#ccfbf1; color:#115e59;">Rank #3 • AUPRC 0.3945</span>
-                </div>
-                <div style="font-size:2.05rem; font-weight:800; color:#0d9488; margin:6px 0 2px 0;">{ens_pct:.1f}%</div>
-                <div style="font-size:0.82rem; opacity:0.82;">Ensemble Epistemic Std: <code>{res['ens_raw_std']:.4f}</code></div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-    st.write("")
-
-    # --- SECTION 3 & 4: SIDE-BY-SIDE SCANS + CALIBRATED PROBABILITY BARS ---
-    st.markdown('<div id="imaging-section"></div>', unsafe_allow_html=True)
-    col_scan, col_cam, col_probs = st.columns([1.05, 1.05, 1.15], gap="medium")
-
-    with col_scan:
-        st.markdown('<div class="glass-card reveal-2">', unsafe_allow_html=True)
-        st.markdown("#### Uploaded Chest X-Ray")
-        st.image(img_pil, caption=f"Input: {uploaded_file.name} (224×224×3)", use_container_width=True)
-        st.markdown("</div>", unsafe_allow_html=True)
-
-    with col_cam:
-        st.markdown('<div class="glass-card reveal-2">', unsafe_allow_html=True)
-        st.markdown("#### Grad-CAM Explainability")
-        if badge == "High Uncertainty" and not force_cam:
-            st.warning(
-                f"Heatmap hidden due to High Uncertainty ({ts_pct:.1f}% > {high_gate_pct:.1f}% cutoff). "
-                "Enable 'Override High-Uncertainty Heatmap Gate' in the sidebar to inspect."
-            )
-        else:
-            try:
-                overlay_uint8 = generate_gradcam_overlay(
-                    cam_model=models_by_seed[PRIMARY_SEED],
-                    tensor_img=tensor_img,
-                    img_np=img_np,
-                    target_idx=active_idx,
-                    suppress_air=suppress_air,
+        with col_cam:
+            st.markdown('<div class="glass-card reveal-1">', unsafe_allow_html=True)
+            st.markdown("#### Grad-CAM Explainability")
+            if badge == "High Uncertainty" and not force_cam:
+                st.warning(
+                    f"Heatmap hidden due to High Uncertainty ({ts_pct:.1f}% > {high_gate_pct:.1f}% cutoff). "
+                    "Enable 'Override High-Uncertainty Heatmap Gate' in the sidebar to inspect."
                 )
-                st.image(
-                    overlay_uint8,
-                    caption=f"Grad-CAM Overlay ({DISEASES[active_idx]})",
-                    use_container_width=True,
-                )
-            except Exception as exc:
-                st.info(f"Grad-CAM overlay unavailable in this environment: {exc}")
-        st.markdown("</div>", unsafe_allow_html=True)
+            else:
+                try:
+                    overlay_uint8 = generate_gradcam_overlay(
+                        cam_model=primary_cam_model,
+                        tensor_img=tensor_img,
+                        img_np=img_np,
+                        target_idx=active_idx,
+                        suppress_air=suppress_air,
+                    )
+                    st.image(
+                        overlay_uint8,
+                        caption=f"Grad-CAM Overlay ({DISEASES[active_idx]})",
+                        use_container_width=True,
+                    )
+                except Exception as exc:
+                    st.info(f"Grad-CAM overlay unavailable in this environment: {exc}")
+            st.markdown("</div>", unsafe_allow_html=True)
 
-    with col_probs:
-        st.markdown('<div id="probabilities-section"></div>', unsafe_allow_html=True)
-        st.markdown('<div class="glass-card reveal-3">', unsafe_allow_html=True)
-        st.markdown("#### Calibrated Disease Probabilities")
-        render_probability_bars(probs)
-        st.markdown("</div>", unsafe_allow_html=True)
+        with col_probs:
+            st.markdown('<div class="glass-card reveal-2">', unsafe_allow_html=True)
+            st.markdown("#### Calibrated Disease Probabilities")
+            render_probability_bars(probs)
+            st.markdown("</div>", unsafe_allow_html=True)
 
-    # --- OPTIONAL LEFT-RIGHT REVERSAL AUDIT ---
-    if compare_reversed:
-        st.divider()
-        st.subheader("🔄 Anatomical Orientation & Left-Right Reversal Audit")
+    # ==========================================
+    # TAB 2: UNCERTAINTY QUANTIFICATION BREAKDOWN
+    # ==========================================
+    with tab_uq:
+        st.markdown("#### Multi-Method Epistemic & Predictive Uncertainty (%)")
         st.caption(
-            "Comparing canonical orientation vs. horizontally mirrored radiograph (simulating reversed L/R marker placement or situs inversus)."
+            "Comparing calibrated predictive entropy against stochastic dropout and cross-model ensemble disagreement."
+        )
+        u1, u2, u3 = st.columns(3, gap="medium")
+
+        with u1:
+            st.markdown(
+                f"""
+                <div class="method-card reveal-1" style="border-top-color:#0284c7;">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span style="font-size:0.78rem; font-weight:700; text-transform:uppercase; opacity:0.75;">Temperature Scaling</span>
+                        <span class="rank-pill" style="background:#e0f2fe; color:#0369a1;">Rank #1 • AUPRC 0.4818</span>
+                    </div>
+                    <div style="font-size:2.15rem; font-weight:800; color:#0284c7; margin:8px 0 4px 0;">{ts_pct:.1f}%</div>
+                    <div style="font-size:0.84rem; opacity:0.84;">Calibrated Predictive Entropy (T = {TEMP_SCALAR})</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+        with u2:
+            st.markdown(
+                f"""
+                <div class="method-card reveal-2" style="border-top-color:#7c3aed;">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span style="font-size:0.78rem; font-weight:700; text-transform:uppercase; opacity:0.75;">MC Dropout (20 Passes)</span>
+                        <span class="rank-pill" style="background:#ede9fe; color:#5b21b6;">Rank #2 • AUPRC 0.4415</span>
+                    </div>
+                    <div style="font-size:2.15rem; font-weight:800; color:#7c3aed; margin:8px 0 4px 0;">{mc_pct:.1f}%</div>
+                    <div style="font-size:0.84rem; opacity:0.84;">Stochastic Epistemic Std: <code>{res['mc_raw_std']:.4f}</code></div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+        with u3:
+            st.markdown(
+                f"""
+                <div class="method-card reveal-3" style="border-top-color:#0d9488;">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span style="font-size:0.78rem; font-weight:700; text-transform:uppercase; opacity:0.75;">Deep Ensemble ({res['active_ensemble_count']} Models)</span>
+                        <span class="rank-pill" style="background:#ccfbf1; color:#115e59;">Rank #3 • AUPRC 0.3945</span>
+                    </div>
+                    <div style="font-size:2.15rem; font-weight:800; color:#0d9488; margin:8px 0 4px 0;">{ens_pct:.1f}%</div>
+                    <div style="font-size:0.84rem; opacity:0.84;">Ensemble Epistemic Std: <code>{res['ens_raw_std']:.4f}</code></div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+    # ==========================================
+    # TAB 3: LEFT-RIGHT REVERSAL AUDIT
+    # ==========================================
+    with tab_flip:
+        st.markdown("#### Anatomical Orientation & Left-Right Reversal Audit")
+        st.caption(
+            "Evaluates spatial lateralization robustness by comparing canonical orientation against a horizontally mirrored radiograph (simulating reversed L/R marker placement or situs inversus)."
         )
 
         rev_pil = ImageOps.mirror(img_pil)
@@ -723,7 +697,7 @@ else:
         with r2:
             try:
                 rev_overlay = generate_gradcam_overlay(
-                    cam_model=models_by_seed[PRIMARY_SEED],
+                    cam_model=primary_cam_model,
                     tensor_img=rev_tensor,
                     img_np=rev_np,
                     target_idx=active_idx,
@@ -750,12 +724,13 @@ else:
             }).sort_values("Original (%)", ascending=False)
             st.dataframe(delta_df, hide_index=True, use_container_width=True)
 
-# ==========================================
-# 5. STUDY BENCHMARK CONTEXT EXPANDER
-# ==========================================
-st.write("")
-with st.expander("📊 Study Calibration & Selective Localization Context (NIH ChestX-ray14 & CheXpert OOD)", expanded=False):
-    b1, b2, b3 = st.columns(3)
-    b1.metric("Mean Grad-CAM IoU (100% Coverage)", "0.2404", "Baseline n = 697 boxed scans")
-    b2.metric("Mean Grad-CAM IoU (80% Coverage)", "0.2629", "+0.0225 gain via Temp. Scaling")
-    b3.metric("Platt Calibration ECE Reduction", "~97%", "0.3770 → 0.0115 on NIH Test Set")
+    # ==========================================
+    # TAB 4: STUDY BENCHMARK CONTEXT
+    # ==========================================
+    with tab_bench:
+        st.markdown("#### Study Calibration & Selective Localization Benchmarks")
+        st.caption("Evaluated on NIH ChestX-ray14 (25,596 test radiographs; n = 697 bounding-box scans) & CheXpert OOD.")
+        b1, b2, b3 = st.columns(3, gap="medium")
+        b1.metric("Mean Grad-CAM IoU (100% Coverage)", "0.2404", "Baseline n = 697 boxed scans")
+        b2.metric("Mean Grad-CAM IoU (80% Coverage)", "0.2629", "+0.0225 gain via Temp. Scaling")
+        b3.metric("Platt Calibration ECE Reduction", "~97%", "0.3770 → 0.0115 on NIH Test Set")
