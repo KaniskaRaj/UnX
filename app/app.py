@@ -42,9 +42,8 @@ st.markdown(
         max-width: 1340px;
     }
 
-    /* Keyframe Animations */
     @keyframes slideFadeIn {
-        0% { opacity: 0; transform: translateY(16px); }
+        0% { opacity: 0; transform: translateY(14px); }
         100% { opacity: 1; transform: translateY(0); }
     }
 
@@ -77,7 +76,6 @@ st.markdown(
 
     /* Top Workstation Command Header */
     .pacs-header {
-        position: relative;
         background: radial-gradient(circle at 88% 20%, rgba(14, 165, 233, 0.22), transparent 45%),
                     linear-gradient(135deg, #070d19 0%, #0f172a 55%, #16243d 100%);
         border: 1px solid rgba(56, 189, 248, 0.25);
@@ -168,7 +166,7 @@ st.markdown(
         opacity: 0.82;
     }
 
-    /* Step 1 Primary Diagnostic Verdict Card */
+    /* Stage 1 Primary Diagnostic Verdict Card */
     .verdict-card {
         border-radius: 16px;
         padding: 1.35rem 1.65rem;
@@ -215,7 +213,7 @@ st.markdown(
         background: var(--secondary-background-color);
     }
 
-    /* Step 2 Safety Triage Strip */
+    /* Stage 2 Safety Triage Strip */
     .triage-strip {
         display: flex;
         align-items: center;
@@ -250,33 +248,26 @@ st.markdown(
     .beacon-amber { background: #f59e0b; animation: beaconAmber 1.8s infinite; }
     .beacon-red   { background: #ef4444; animation: beaconRed 1.5s infinite; }
 
-    /* Workstation Panels & Dark Radiograph Lightbox */
-    .ws-panel {
+    /* Native Container Styling */
+    [data-testid="stVerticalBlockBorderWrapper"] {
+        border-radius: 16px !important;
+        border-color: rgba(128, 128, 128, 0.22) !important;
         background: var(--secondary-background-color);
-        border: 1px solid rgba(128, 128, 128, 0.20);
-        border-radius: 16px;
-        padding: 1.25rem 1.35rem;
-        transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+        transition: border-color 0.22s ease, box-shadow 0.22s ease;
     }
-    .ws-panel:hover {
-        border-color: rgba(56, 189, 248, 0.48);
+    [data-testid="stVerticalBlockBorderWrapper"]:hover {
+        border-color: rgba(56, 189, 248, 0.48) !important;
         box-shadow: 0 14px 30px -12px rgba(0, 0, 0, 0.22);
     }
+
     .panel-title {
         font-size: 0.95rem;
         font-weight: 700;
         letter-spacing: -0.01em;
-        margin-bottom: 0.75rem;
+        margin-bottom: 0.65rem;
         display: flex;
         justify-content: space-between;
         align-items: center;
-    }
-    .lightbox-frame {
-        background: #05080f;
-        border: 1px solid rgba(56, 189, 248, 0.22);
-        border-radius: 12px;
-        padding: 8px;
-        box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.85);
     }
 
     /* Animated Probability Bars */
@@ -496,18 +487,18 @@ def run_all_uncertainty_methods(
 
     logits_primary = raw_logits_by_seed[primary_seed]
 
-    # Step 1: Per-Class Platt Calibrated Probabilities
+    # Stage 1: Per-Class Platt Calibrated Probabilities
     if platt_ab is not None:
         a10, b10 = platt_ab
         cal_probs = _sigmoid_np(a10 * logits_primary + b10)
     else:
         cal_probs = _sigmoid_np(logits_primary / TEMP_SCALAR)
 
-    # Step 2a: Temperature Scaling Uncertainty (%)
+    # Stage 2a: Temperature Scaling Uncertainty (%)
     ts_probs = _sigmoid_np(logits_primary / TEMP_SCALAR)
     ts_unc_pct = _binary_entropy_pct(ts_probs)
 
-    # Step 2b: MC Dropout Uncertainty (%) — 20 Stochastic Forward Passes
+    # Stage 2b: MC Dropout Uncertainty (%) — 20 Stochastic Forward Passes
     primary_model.eval()
     _enable_dropout(primary_model)
     mc_samples = []
@@ -525,7 +516,7 @@ def run_all_uncertainty_methods(
     mc_std = float(np.mean(np.std(mc_stack, axis=0)))
     mc_unc_pct = min((mc_std / MC_STD_SCALE) * 100.0, 100.0)
 
-    # Step 2c: Deep Ensemble Uncertainty (%) — Cross-model epistemic disagreement
+    # Stage 2c: Deep Ensemble Uncertainty (%) — Cross-model epistemic disagreement
     ens_stack = np.stack(
         [_sigmoid_np(raw_logits_by_seed[s] / TEMP_SCALAR) for s in loaded_seeds],
         axis=0,
@@ -563,8 +554,12 @@ def generate_gradcam_overlay(
 
     if suppress_air:
         h, w = grayscale_cam.shape
-        y_grid, x_grid = np.ogrid[:h, :w]
-        edge_dist = np.minimum.reduce([y_grid, h - 1 - y_grid, x_grid, w - 1 - x_grid])
+        # Full 2D meshgrid so all 4 edge distance arrays share exact (h, w) shape in NumPy 2.x
+        y_grid, x_grid = np.meshgrid(np.arange(h), np.arange(w), indexing="ij")
+        edge_dist = np.minimum(
+            np.minimum(y_grid, h - 1 - y_grid),
+            np.minimum(x_grid, w - 1 - x_grid),
+        )
         border_taper = np.clip(edge_dist / (0.12 * min(h, w)), 0.0, 1.0).astype(np.float32)
 
         cy, cx = 0.48 * h, 0.50 * w
@@ -656,7 +651,7 @@ def render_radial_gauge_card(
     pill_fg: str,
     anim_cls: str,
 ):
-    circumference = 251.2  # 2 * pi * 40
+    circumference = 251.2
     clamped = min(max(pct, 0.0), 100.0)
     offset = circumference * (1.0 - clamped / 100.0)
     st.markdown(
@@ -773,20 +768,21 @@ uploaded_file = st.file_uploader(
 )
 
 if uploaded_file is None:
-    st.markdown(
-        """
-        <div class="ws-panel anim-2" style="text-align:center; padding:3rem 1.5rem; margin-top:0.5rem;">
-            <div style="font-size:2.4rem; margin-bottom:0.5rem;">🩻</div>
-            <div style="font-size:1.18rem; font-weight:800; margin-bottom:0.4rem;">Awaiting Chest Radiograph</div>
-            <div style="opacity:0.8; max-width:600px; margin:0 auto; font-size:0.92rem; line-height:1.55;">
-                Drop a frontal chest X-ray above to initiate the two-stage clinical pipeline:<br>
-                <b>Stage 1:</b> Predict Per-Class Platt calibrated probabilities & classify the Major Finding (or <b>Normal</b> if below threshold).<br>
-                <b>Stage 2:</b> Evaluate Temperature Scaling, 20-pass MC Dropout, 3-Model Ensemble uncertainty & Grad-CAM.
+    with st.container(border=True):
+        st.markdown(
+            """
+            <div class="anim-2" style="text-align:center; padding:2.4rem 1.2rem;">
+                <div style="font-size:2.4rem; margin-bottom:0.5rem;">🩻</div>
+                <div style="font-size:1.18rem; font-weight:800; margin-bottom:0.4rem;">Awaiting Chest Radiograph</div>
+                <div style="opacity:0.8; max-width:600px; margin:0 auto; font-size:0.92rem; line-height:1.55;">
+                    Drop a frontal chest X-ray above to initiate the two-stage clinical pipeline:<br>
+                    <b>Stage 1:</b> Predict Per-Class Platt calibrated probabilities & classify the Major Finding (or <b>Normal</b> if below threshold).<br>
+                    <b>Stage 2:</b> Evaluate Temperature Scaling, 20-pass MC Dropout, 3-Model Ensemble uncertainty & Grad-CAM.
+                </div>
             </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+            """,
+            unsafe_allow_html=True,
+        )
 else:
     with st.status("Stage 1: Predicting calibrated pathology probabilities → Stage 2: Evaluating uncertainty & Grad-CAM...", expanded=False) as status:
         img_pil = Image.open(uploaded_file).convert("RGB")
@@ -916,47 +912,41 @@ else:
         col_probs, col_scan, col_cam = st.columns([1.15, 1.0, 1.0], gap="medium")
 
         with col_probs:
-            st.markdown('<div class="ws-panel anim-1">', unsafe_allow_html=True)
-            st.markdown('<div class="panel-title"><span>Calibrated Disease Probabilities</span><span class="mono" style="font-size:0.75rem; opacity:0.7;">PLATT SCALED</span></div>', unsafe_allow_html=True)
-            render_probability_bars(probs, disease_thresh_pct)
-            st.markdown("</div>", unsafe_allow_html=True)
+            with st.container(border=True):
+                st.markdown('<div class="panel-title"><span>Calibrated Disease Probabilities</span><span class="mono" style="font-size:0.75rem; opacity:0.7;">PLATT SCALED</span></div>', unsafe_allow_html=True)
+                render_probability_bars(probs, disease_thresh_pct)
 
         with col_scan:
-            st.markdown('<div class="ws-panel anim-2">', unsafe_allow_html=True)
-            st.markdown('<div class="panel-title"><span>Input Radiograph</span><span class="mono" style="font-size:0.75rem; opacity:0.7;">224×224</span></div>', unsafe_allow_html=True)
-            st.markdown('<div class="lightbox-frame">', unsafe_allow_html=True)
-            st.image(img_pil, caption=uploaded_file.name, use_container_width=True)
-            st.markdown("</div></div>", unsafe_allow_html=True)
+            with st.container(border=True):
+                st.markdown('<div class="panel-title"><span>Input Radiograph</span><span class="mono" style="font-size:0.75rem; opacity:0.7;">224×224</span></div>', unsafe_allow_html=True)
+                st.image(img_pil, caption=uploaded_file.name, use_container_width=True)
 
         with col_cam:
-            st.markdown('<div class="ws-panel anim-2">', unsafe_allow_html=True)
-            st.markdown(f'<div class="panel-title"><span>Grad-CAM Saliency</span><span class="mono" style="font-size:0.75rem; color:#38bdf8;">{DISEASES[active_idx].upper()}</span></div>', unsafe_allow_html=True)
-            if badge == "High Uncertainty" and not force_cam:
-                st.warning(
-                    f"Heatmap suppressed due to High Uncertainty ({ts_pct:.1f}% > {high_gate_pct:.1f}% gate). "
-                    "Enable 'Override High-Uncertainty Heatmap Gate' in the sidebar to inspect."
-                )
-            else:
-                if is_normal and target_choice == "Auto (Major Finding)":
-                    st.caption(f"Normal scan (< {disease_thresh_pct:.1f}%); showing sub-threshold activation for {DISEASES[active_idx]}.")
-                try:
-                    overlay_uint8 = generate_gradcam_overlay(
-                        cam_model=primary_cam_model,
-                        tensor_img=tensor_img,
-                        img_np=img_np,
-                        target_idx=active_idx,
-                        suppress_air=suppress_air,
+            with st.container(border=True):
+                st.markdown(f'<div class="panel-title"><span>Grad-CAM Saliency</span><span class="mono" style="font-size:0.75rem; color:#38bdf8;">{DISEASES[active_idx].upper()}</span></div>', unsafe_allow_html=True)
+                if badge == "High Uncertainty" and not force_cam:
+                    st.warning(
+                        f"Heatmap suppressed due to High Uncertainty ({ts_pct:.1f}% > {high_gate_pct:.1f}% gate). "
+                        "Enable 'Override High-Uncertainty Heatmap Gate' in the sidebar to inspect."
                     )
-                    st.markdown('<div class="lightbox-frame">', unsafe_allow_html=True)
-                    st.image(
-                        overlay_uint8,
-                        caption=f"Anatomical Saliency ({DISEASES[active_idx]})",
-                        use_container_width=True,
-                    )
-                    st.markdown("</div>", unsafe_allow_html=True)
-                except Exception as exc:
-                    st.info(f"Grad-CAM overlay unavailable: {exc}")
-            st.markdown("</div>", unsafe_allow_html=True)
+                else:
+                    if is_normal and target_choice == "Auto (Major Finding)":
+                        st.caption(f"Normal scan (< {disease_thresh_pct:.1f}%); showing sub-threshold activation for {DISEASES[active_idx]}.")
+                    try:
+                        overlay_uint8 = generate_gradcam_overlay(
+                            cam_model=primary_cam_model,
+                            tensor_img=tensor_img,
+                            img_np=img_np,
+                            target_idx=active_idx,
+                            suppress_air=suppress_air,
+                        )
+                        st.image(
+                            overlay_uint8,
+                            caption=f"Anatomical Saliency ({DISEASES[active_idx]})",
+                            use_container_width=True,
+                        )
+                    except Exception as exc:
+                        st.info(f"Grad-CAM overlay unavailable: {exc}")
 
     # ==========================================
     # TAB 2: ANIMATED RADIAL UNCERTAINTY GAUGES
@@ -1022,56 +1012,49 @@ else:
 
         r1, r2, r3 = st.columns([1.0, 1.0, 1.25], gap="medium")
         with r1:
-            st.markdown('<div class="ws-panel">', unsafe_allow_html=True)
-            st.markdown('<div class="panel-title"><span>Original Grad-CAM</span><span class="mono" style="font-size:0.74rem; opacity:0.7;">CANONICAL</span></div>', unsafe_allow_html=True)
-            try:
-                orig_overlay = generate_gradcam_overlay(
-                    cam_model=primary_cam_model,
-                    tensor_img=tensor_img,
-                    img_np=img_np,
-                    target_idx=active_idx,
-                    suppress_air=suppress_air,
-                )
-                st.markdown('<div class="lightbox-frame">', unsafe_allow_html=True)
-                st.image(orig_overlay, caption=f"Original ({DISEASES[active_idx]})", use_container_width=True)
-                st.markdown("</div>", unsafe_allow_html=True)
-            except Exception as exc:
-                st.info(f"Unavailable: {exc}")
-            st.markdown("</div>", unsafe_allow_html=True)
+            with st.container(border=True):
+                st.markdown('<div class="panel-title"><span>Original Grad-CAM</span><span class="mono" style="font-size:0.74rem; opacity:0.7;">CANONICAL</span></div>', unsafe_allow_html=True)
+                try:
+                    orig_overlay = generate_gradcam_overlay(
+                        cam_model=primary_cam_model,
+                        tensor_img=tensor_img,
+                        img_np=img_np,
+                        target_idx=active_idx,
+                        suppress_air=suppress_air,
+                    )
+                    st.image(orig_overlay, caption=f"Original ({DISEASES[active_idx]})", use_container_width=True)
+                except Exception as exc:
+                    st.info(f"Unavailable: {exc}")
 
         with r2:
-            st.markdown('<div class="ws-panel">', unsafe_allow_html=True)
-            st.markdown('<div class="panel-title"><span>Mirrored Grad-CAM</span><span class="mono" style="font-size:0.74rem; color:#f59e0b;">L/R FLIPPED</span></div>', unsafe_allow_html=True)
-            try:
-                rev_overlay = generate_gradcam_overlay(
-                    cam_model=primary_cam_model,
-                    tensor_img=rev_tensor,
-                    img_np=rev_np,
-                    target_idx=active_idx,
-                    suppress_air=suppress_air,
-                )
-                st.markdown('<div class="lightbox-frame">', unsafe_allow_html=True)
-                st.image(rev_overlay, caption=f"Reversed L/R ({DISEASES[active_idx]})", use_container_width=True)
-                st.markdown("</div>", unsafe_allow_html=True)
-            except Exception as exc:
-                st.info(f"Unavailable: {exc}")
-            st.markdown("</div>", unsafe_allow_html=True)
+            with st.container(border=True):
+                st.markdown('<div class="panel-title"><span>Mirrored Grad-CAM</span><span class="mono" style="font-size:0.74rem; color:#f59e0b;">L/R FLIPPED</span></div>', unsafe_allow_html=True)
+                try:
+                    rev_overlay = generate_gradcam_overlay(
+                        cam_model=primary_cam_model,
+                        tensor_img=rev_tensor,
+                        img_np=rev_np,
+                        target_idx=active_idx,
+                        suppress_air=suppress_air,
+                    )
+                    st.image(rev_overlay, caption=f"Reversed L/R ({DISEASES[active_idx]})", use_container_width=True)
+                except Exception as exc:
+                    st.info(f"Unavailable: {exc}")
 
         with r3:
-            st.markdown('<div class="ws-panel">', unsafe_allow_html=True)
-            m1, m2, m3 = st.columns(3)
-            m1.metric("Temp. Scaling", f"{rev_res['ts_unc_pct']:.1f}%", f"{rev_res['ts_unc_pct'] - ts_pct:+.1f}%")
-            m2.metric("MC Dropout", f"{rev_res['mc_unc_pct']:.1f}%", f"{rev_res['mc_unc_pct'] - mc_pct:+.1f}%")
-            m3.metric("Ensemble", f"{rev_res['ens_unc_pct']:.1f}%", f"{rev_res['ens_unc_pct'] - ens_pct:+.1f}%")
+            with st.container(border=True):
+                m1, m2, m3 = st.columns(3)
+                m1.metric("Temp. Scaling", f"{rev_res['ts_unc_pct']:.1f}%", f"{rev_res['ts_unc_pct'] - ts_pct:+.1f}%")
+                m2.metric("MC Dropout", f"{rev_res['mc_unc_pct']:.1f}%", f"{rev_res['mc_unc_pct'] - mc_pct:+.1f}%")
+                m3.metric("Ensemble", f"{rev_res['ens_unc_pct']:.1f}%", f"{rev_res['ens_unc_pct'] - ens_pct:+.1f}%")
 
-            delta_df = pd.DataFrame({
-                "Pathology": DISEASES,
-                "Original (%)": np.round(probs * 100, 2),
-                "Reversed (%)": np.round(rev_probs * 100, 2),
-                "Shift (Δ%)": np.round((rev_probs - probs) * 100, 2),
-            }).sort_values("Original (%)", ascending=False)
-            st.dataframe(delta_df, hide_index=True, use_container_width=True)
-            st.markdown("</div>", unsafe_allow_html=True)
+                delta_df = pd.DataFrame({
+                    "Pathology": DISEASES,
+                    "Original (%)": np.round(probs * 100, 2),
+                    "Reversed (%)": np.round(rev_probs * 100, 2),
+                    "Shift (Δ%)": np.round((rev_probs - probs) * 100, 2),
+                }).sort_values("Original (%)", ascending=False)
+                st.dataframe(delta_df, hide_index=True, use_container_width=True)
 
     # ==========================================
     # TAB 4: STUDY BENCHMARKS
@@ -1081,14 +1064,11 @@ else:
         st.caption("Evaluated on NIH ChestX-ray14 (25,596 test scans; n = 697 bounding-box scans) & CheXpert OOD.")
         b1, b2, b3 = st.columns(3, gap="medium")
         with b1:
-            st.markdown('<div class="ws-panel">', unsafe_allow_html=True)
-            st.metric("Mean Grad-CAM IoU (100% Coverage)", "0.2404", "Baseline n = 697 boxed scans")
-            st.markdown("</div>", unsafe_allow_html=True)
+            with st.container(border=True):
+                st.metric("Mean Grad-CAM IoU (100% Coverage)", "0.2404", "Baseline n = 697 boxed scans")
         with b2:
-            st.markdown('<div class="ws-panel">', unsafe_allow_html=True)
-            st.metric("Mean Grad-CAM IoU (80% Coverage)", "0.2629", "+0.0225 gain via Temp. Scaling")
-            st.markdown("</div>", unsafe_allow_html=True)
+            with st.container(border=True):
+                st.metric("Mean Grad-CAM IoU (80% Coverage)", "0.2629", "+0.0225 gain via Temp. Scaling")
         with b3:
-            st.markdown('<div class="ws-panel">', unsafe_allow_html=True)
-            st.metric("Platt Calibration ECE Reduction", "~97%", "0.3770 → 0.0115 on NIH Test Set")
-            st.markdown("</div>", unsafe_allow_html=True)
+            with st.container(border=True):
+                st.metric("Platt Calibration ECE Reduction", "~97%", "0.3770 → 0.0115 on NIH Test Set")
