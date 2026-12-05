@@ -542,7 +542,7 @@ def generate_gradcam_overlay(
     target_idx: int,
     suppress_air: bool = True,
 ) -> np.ndarray:
-    """Grad-CAM with DenseNet 7x7 border-padding suppression and thoracic anatomical masking."""
+    """Grad-CAM restricted strictly to the bilateral lung fields & mediastinum."""
     cam_model.eval()
     target_layers = [cam_model.features[-1]]
 
@@ -554,28 +554,30 @@ def generate_gradcam_overlay(
 
     if suppress_air:
         h, w = grayscale_cam.shape
-        # Full 2D meshgrid so all 4 edge distance arrays share exact (h, w) shape in NumPy 2.x
         y_grid, x_grid = np.meshgrid(np.arange(h), np.arange(w), indexing="ij")
-        edge_dist = np.minimum(
-            np.minimum(y_grid, h - 1 - y_grid),
-            np.minimum(x_grid, w - 1 - x_grid),
-        )
-        border_taper = np.clip(edge_dist / (0.12 * min(h, w)), 0.0, 1.0).astype(np.float32)
 
-        cy, cx = 0.48 * h, 0.50 * w
-        ry, rx = 0.36 * h, 0.38 * w
-        thorax_mask = np.exp(-0.5 * (((y_grid - cy) / ry) ** 2 + ((x_grid - cx) / rx) ** 2)).astype(np.float32)
+        # 1. Hard anatomical lung-field window (excludes neck/shoulders <14%, diaphragm/liver >66%, and outer arms)
+        y_norm = y_grid / float(h)
+        x_norm = x_grid / float(w)
+        lung_box = (
+            (y_norm >= 0.14) & (y_norm <= 0.66) &
+            (x_norm >= 0.16) & (x_norm <= 0.84)
+        ).astype(np.float32)
+        lung_mask = cv2.GaussianBlur(lung_box, (31, 31), 0)
 
+        # 2. Non-air body tissue mask
         gray_img = np.mean(img_np, axis=2)
         body_mask = cv2.GaussianBlur((gray_img > 0.05).astype(np.float32), (15, 15), 0)
 
-        grayscale_cam = grayscale_cam * border_taper * thorax_mask * body_mask
-        if grayscale_cam.max() > 0:
-            grayscale_cam = grayscale_cam / grayscale_cam.max()
+        grayscale_cam = grayscale_cam * lung_mask * body_mask
+        peak = float(grayscale_cam.max())
+        if peak > 0:
+            # Floor at 0.25 prevents weak sub-diaphragmatic/normal-scan noise from blowing up to bright red
+            grayscale_cam = np.clip(grayscale_cam / max(peak, 0.25), 0.0, 1.0)
 
     heatmap_color = cv2.applyColorMap(np.uint8(255 * grayscale_cam), cv2.COLORMAP_JET)
     heatmap_rgb = cv2.cvtColor(heatmap_color, cv2.COLOR_BGR2RGB) / 255.0
-    overlay = np.clip(0.60 * img_np + 0.40 * heatmap_rgb, 0.0, 1.0)
+    overlay = np.clip(0.62 * img_np + 0.38 * heatmap_rgb, 0.0, 1.0)
     return (overlay * 255).astype(np.uint8)
 
 
