@@ -1,3 +1,4 @@
+import base64
 from datetime import datetime, timezone
 import io
 import json
@@ -15,6 +16,22 @@ import streamlit as st
 import torch
 import torch.nn as nn
 
+# Subtle inline SVG shadow watermark (thoracic/ribcage contour at ultra-low alpha)
+_SHADOW_SVG = (
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 300' fill='none'>"
+    "<path d='M200 32 C188 32 182 44 182 58 L182 225' stroke='rgba(148,163,184,0.06)' stroke-width='4' stroke-linecap='round'/>"
+    "<path d='M180 78 C135 72 95 98 88 138 C82 172 102 208 142 216 C160 220 172 210 176 195' stroke='rgba(148,163,184,0.06)' stroke-width='3.5' stroke-linecap='round'/>"
+    "<path d='M220 78 C265 72 305 98 312 138 C318 172 298 208 258 216 C240 220 228 210 224 195' stroke='rgba(148,163,184,0.06)' stroke-width='3.5' stroke-linecap='round'/>"
+    "<path d='M178 104 C142 102 114 120 108 146' stroke='rgba(56,189,248,0.05)' stroke-width='2.5' stroke-linecap='round'/>"
+    "<path d='M178 132 C138 132 108 150 105 176' stroke='rgba(56,189,248,0.05)' stroke-width='2.5' stroke-linecap='round'/>"
+    "<path d='M178 160 C142 162 116 178 116 200' stroke='rgba(56,189,248,0.05)' stroke-width='2.5' stroke-linecap='round'/>"
+    "<path d='M222 104 C258 102 286 120 292 146' stroke='rgba(56,189,248,0.05)' stroke-width='2.5' stroke-linecap='round'/>"
+    "<path d='M222 132 C262 132 292 150 295 176' stroke='rgba(56,189,248,0.05)' stroke-width='2.5' stroke-linecap='round'/>"
+    "<path d='M222 160 C258 162 284 178 284 200' stroke='rgba(56,189,248,0.05)' stroke-width='2.5' stroke-linecap='round'/>"
+    "</svg>"
+)
+SHADOW_DATA_URI = "data:image/svg+xml;base64," + base64.b64encode(_SHADOW_SVG.encode("utf-8")).decode("ascii")
+
 # ==========================================
 # 1. PAGE CONFIG & PACS WORKSTATION DESIGN SYSTEM
 # ==========================================
@@ -26,60 +43,77 @@ st.set_page_config(
 )
 
 st.markdown(
-    """
+    f"""
     <style>
     @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&display=swap');
 
-    html, body, [class*="css"], [data-testid="stAppViewContainer"] {
+    html, body, [class*="css"], [data-testid="stAppViewContainer"] {{
         font-family: "Times New Roman", Times, Georgia, serif !important;
         scroll-behavior: smooth;
-    }
+    }}
 
-    code, .mono {
-        font-family: 'JetBrains Mono', monospace !important;
-        font-variant-numeric: tabular-nums;
-    }
+    [data-testid="stAppViewContainer"]::before {{
+        content: "";
+        position: fixed;
+        inset: 0;
+        background-image: url("{SHADOW_DATA_URI}");
+        background-repeat: no-repeat;
+        background-position: right -60px bottom -40px;
+        background-size: 620px auto;
+        opacity: 0.75;
+        pointer-events: none;
+        z-index: 0;
+    }}
 
-    .block-container {
+    .block-container {{
+        position: relative;
+        z-index: 1;
         padding-top: 1.35rem;
         padding-bottom: 3rem;
         max-width: 1340px;
-    }
+    }}
 
-    @keyframes slideFadeIn {
-        0% { opacity: 0; transform: translateY(14px); }
-        100% { opacity: 1; transform: translateY(0); }
-    }
+    code, .mono {{
+        font-family: 'JetBrains Mono', monospace !important;
+        font-variant-numeric: tabular-nums;
+    }}
 
-    @keyframes barGrow {
-        from { width: 0%; }
-    }
+    @keyframes slideFadeIn {{
+        0% {{ opacity: 0; transform: translateY(14px); }}
+        100% {{ opacity: 1; transform: translateY(0); }}
+    }}
 
-    @keyframes gaugeDraw {
-        from { stroke-dashoffset: 251.2; }
-    }
+    @keyframes barGrow {{
+        from {{ width: 0%; }}
+    }}
 
-    @keyframes beaconGreen {
-        0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); }
-        50% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
-    }
+    @keyframes gaugeDraw {{
+        from {{ stroke-dashoffset: 251.2; }}
+    }}
 
-    @keyframes beaconAmber {
-        0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55); }
-        50% { box-shadow: 0 0 0 8px rgba(245, 158, 11, 0); }
-    }
+    @keyframes beaconGreen {{
+        0%, 100% {{ box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); }}
+        50% {{ box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }}
+    }}
 
-    @keyframes beaconRed {
-        0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55); }
-        50% { box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); }
-    }
+    @keyframes beaconAmber {{
+        0%, 100% {{ box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55); }}
+        50% {{ box-shadow: 0 0 0 8px rgba(245, 158, 11, 0); }}
+    }}
 
-    .anim-1 { animation: slideFadeIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-    .anim-2 { animation: slideFadeIn 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-    .anim-3 { animation: slideFadeIn 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+    @keyframes beaconRed {{
+        0%, 100% {{ box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55); }}
+        50% {{ box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); }}
+    }}
 
-    /* Top Workstation Command Header */
-    .pacs-header {
+    .anim-1 {{ animation: slideFadeIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards; }}
+    .anim-2 {{ animation: slideFadeIn 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards; }}
+    .anim-3 {{ animation: slideFadeIn 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards; }}
+
+    /* Top Workstation Command Header with subtle shadow overlay */
+    .pacs-header {{
+        position: relative;
+        overflow: hidden;
         background: radial-gradient(circle at 88% 20%, rgba(14, 165, 233, 0.22), transparent 45%),
                     linear-gradient(135deg, #070d19 0%, #0f172a 55%, #16243d 100%);
         border: 1px solid rgba(56, 189, 248, 0.25);
@@ -92,8 +126,25 @@ st.markdown(
         align-items: center;
         flex-wrap: wrap;
         gap: 16px;
-    }
-    .pacs-badge {
+    }}
+    .pacs-header::after {{
+        content: "";
+        position: absolute;
+        right: 14%;
+        top: -20px;
+        width: 240px;
+        height: 180px;
+        background-image: url("{SHADOW_DATA_URI}");
+        background-repeat: no-repeat;
+        background-size: contain;
+        opacity: 0.9;
+        pointer-events: none;
+    }}
+    .pacs-header > * {{
+        position: relative;
+        z-index: 1;
+    }}
+    .pacs-badge {{
         display: inline-flex;
         align-items: center;
         gap: 7px;
@@ -106,53 +157,53 @@ st.markdown(
         font-weight: 700;
         letter-spacing: 0.08em;
         text-transform: uppercase;
-    }
-    .pacs-title {
+    }}
+    .pacs-title {{
         color: #f8fafc !important;
         font-size: 1.9rem !important;
         font-weight: 700 !important;
         letter-spacing: -0.01em;
         margin: 8px 0 4px 0 !important;
-    }
-    .pacs-sub {
+    }}
+    .pacs-sub {{
         color: #94a3b8 !important;
         font-size: 0.95rem !important;
         margin: 0 !important;
-    }
-    .pacs-status-cluster {
+    }}
+    .pacs-status-cluster {{
         display: flex;
         gap: 10px;
         flex-wrap: wrap;
-    }
-    .pacs-chip {
+    }}
+    .pacs-chip {{
         background: rgba(15, 23, 42, 0.75);
         border: 1px solid rgba(148, 163, 184, 0.22);
         border-radius: 12px;
         padding: 8px 14px;
         text-align: left;
-    }
-    .pacs-chip-label {
+    }}
+    .pacs-chip-label {{
         font-size: 0.70rem;
         color: #94a3b8;
         text-transform: uppercase;
         letter-spacing: 0.06em;
         font-weight: 700;
-    }
-    .pacs-chip-val {
+    }}
+    .pacs-chip-val {{
         font-size: 0.88rem;
         color: #f1f5f9;
         font-weight: 700;
         font-family: 'JetBrains Mono', monospace;
-    }
+    }}
 
     /* Step Section Divider */
-    .step-header {
+    .step-header {{
         display: flex;
         align-items: center;
         gap: 10px;
         margin: 0.45rem 0 0.65rem 0;
-    }
-    .step-num {
+    }}
+    .step-num {{
         background: linear-gradient(135deg, #0284c7, #2563eb);
         color: #ffffff;
         font-size: 0.74rem;
@@ -161,17 +212,17 @@ st.markdown(
         border-radius: 999px;
         letter-spacing: 0.06em;
         text-transform: uppercase;
-    }
-    .step-label {
+    }}
+    .step-label {{
         font-size: 0.90rem;
         font-weight: 700;
         letter-spacing: 0.04em;
         text-transform: uppercase;
         opacity: 0.85;
-    }
+    }}
 
     /* Stage 1 Primary Diagnostic Verdict Card */
-    .verdict-card {
+    .verdict-card {{
         border-radius: 16px;
         padding: 1.35rem 1.65rem;
         margin-bottom: 1.15rem;
@@ -182,43 +233,43 @@ st.markdown(
         flex-wrap: wrap;
         gap: 16px;
         box-shadow: 0 12px 28px -10px rgba(0, 0, 0, 0.18);
-    }
-    .verdict-normal {
+    }}
+    .verdict-normal {{
         background: linear-gradient(135deg, rgba(16, 185, 129, 0.13), rgba(5, 150, 105, 0.05));
         border-color: rgba(16, 185, 129, 0.45);
-    }
-    .verdict-positive {
+    }}
+    .verdict-positive {{
         background: linear-gradient(135deg, rgba(14, 165, 233, 0.16), rgba(37, 99, 235, 0.06));
         border-color: rgba(56, 189, 248, 0.50);
-    }
-    .verdict-kicker {
+    }}
+    .verdict-kicker {{
         font-size: 0.76rem;
         font-weight: 700;
         letter-spacing: 0.08em;
         text-transform: uppercase;
         opacity: 0.85;
-    }
-    .verdict-main {
+    }}
+    .verdict-main {{
         font-size: 1.6rem;
         font-weight: 700;
         letter-spacing: -0.01em;
         margin: 3px 0 4px 0;
-    }
-    .verdict-sub {
+    }}
+    .verdict-sub {{
         font-size: 0.94rem;
         opacity: 0.90;
-    }
-    .verdict-score-pill {
+    }}
+    .verdict-score-pill {{
         padding: 10px 18px;
         border-radius: 14px;
         text-align: center;
         font-family: 'JetBrains Mono', monospace;
         border: 1px solid rgba(148, 163, 184, 0.25);
         background: rgba(15, 23, 42, 0.72);
-    }
+    }}
 
     /* Stage 2 Safety Triage Strip */
-    .triage-strip {
+    .triage-strip {{
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -228,32 +279,32 @@ st.markdown(
         border-radius: 14px;
         margin-bottom: 1.1rem;
         border: 1px solid;
-    }
-    .triage-low {
+    }}
+    .triage-low {{
         background: rgba(16, 185, 129, 0.10);
         border-color: rgba(16, 185, 129, 0.38);
-    }
-    .triage-med {
+    }}
+    .triage-med {{
         background: rgba(245, 158, 11, 0.11);
         border-color: rgba(245, 158, 11, 0.42);
-    }
-    .triage-high {
+    }}
+    .triage-high {{
         background: rgba(239, 68, 68, 0.12);
         border-color: rgba(239, 68, 68, 0.45);
-    }
-    .beacon {
+    }}
+    .beacon {{
         width: 11px;
         height: 11px;
         border-radius: 50%;
         display: inline-block;
         margin-right: 12px;
         flex-shrink: 0;
-    }
-    .beacon-green { background: #10b981; animation: beaconGreen 2s infinite; }
-    .beacon-amber { background: #f59e0b; animation: beaconAmber 1.8s infinite; }
-    .beacon-red   { background: #ef4444; animation: beaconRed 1.5s infinite; }
+    }}
+    .beacon-green {{ background: #10b981; animation: beaconGreen 2s infinite; }}
+    .beacon-amber {{ background: #f59e0b; animation: beaconAmber 1.8s infinite; }}
+    .beacon-red   {{ background: #ef4444; animation: beaconRed 1.5s infinite; }}
 
-    .ood-pill {
+    .ood-pill {{
         display: inline-flex;
         align-items: center;
         gap: 6px;
@@ -262,75 +313,81 @@ st.markdown(
         font-size: 0.74rem;
         font-weight: 700;
         font-family: 'JetBrains Mono', monospace;
-    }
+    }}
 
     /* Native Container Styling */
-    [data-testid="stVerticalBlockBorderWrapper"] {
+    [data-testid="stVerticalBlockBorderWrapper"] {{
         border-radius: 16px !important;
         border-color: rgba(148, 163, 184, 0.22) !important;
         background: var(--secondary-background-color);
         transition: border-color 0.22s ease, box-shadow 0.22s ease;
-    }
-    [data-testid="stVerticalBlockBorderWrapper"]:hover {
+    }}
+    [data-testid="stVerticalBlockBorderWrapper"]:hover {{
         border-color: rgba(56, 189, 248, 0.48) !important;
         box-shadow: 0 14px 30px -12px rgba(0, 0, 0, 0.28);
-    }
+    }}
 
-    .panel-title {
+    .panel-title {{
         font-size: 1.0rem;
         font-weight: 700;
         margin-bottom: 0.65rem;
         display: flex;
         justify-content: space-between;
         align-items: center;
-    }
+    }}
 
     /* Animated Probability Bars */
-    .prob-item {
+    .prob-item {{
         margin-bottom: 0.82rem;
-    }
-    .prob-meta {
+    }}
+    .prob-meta {{
         display: flex;
         justify-content: space-between;
         align-items: center;
         font-size: 0.92rem;
         margin-bottom: 5px;
-    }
-    .prob-bar-bg {
+    }}
+    .prob-bar-bg {{
         position: relative;
         width: 100%;
         height: 9px;
         background: rgba(148, 163, 184, 0.18);
         border-radius: 999px;
-    }
-    .prob-bar-fill {
+    }}
+    .prob-bar-fill {{
         height: 100%;
         border-radius: 999px;
         animation: barGrow 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-    }
-    .prob-cutoff {
+    }}
+    .prob-cutoff {{
         position: absolute;
         top: -3px;
         bottom: -3px;
         width: 2px;
         background: #f43f5e;
         border-radius: 2px;
-    }
+    }}
 
     /* Radial Gauge Cards for Uncertainty Methods */
-    .gauge-card {
-        background: var(--secondary-background-color);
+    .gauge-card {{
+        position: relative;
+        overflow: hidden;
+        background-color: var(--secondary-background-color);
+        background-image: url("{SHADOW_DATA_URI}");
+        background-repeat: no-repeat;
+        background-position: center bottom -28px;
+        background-size: 180px auto;
         border: 1px solid rgba(148, 163, 184, 0.22);
         border-radius: 16px;
         padding: 1.3rem 1.35rem;
         text-align: center;
         transition: transform 0.22s ease, border-color 0.22s ease;
-    }
-    .gauge-card:hover {
+    }}
+    .gauge-card:hover {{
         transform: translateY(-4px);
         border-color: #38bdf8;
-    }
-    .gauge-badge {
+    }}
+    .gauge-badge {{
         display: inline-block;
         padding: 3px 10px;
         border-radius: 999px;
@@ -338,26 +395,26 @@ st.markdown(
         font-weight: 700;
         letter-spacing: 0.04em;
         margin-bottom: 0.75rem;
-    }
+    }}
 
     /* Sleek Pill Tabs */
-    .stTabs [data-baseweb="tab-list"] {
+    .stTabs [data-baseweb="tab-list"] {{
         gap: 8px;
         background: var(--secondary-background-color);
         padding: 6px;
         border-radius: 14px;
         border: 1px solid rgba(148, 163, 184, 0.18);
-    }
-    .stTabs [data-baseweb="tab"] {
+    }}
+    .stTabs [data-baseweb="tab"] {{
         border-radius: 10px;
         padding: 8px 16px;
         font-weight: 700;
         font-size: 0.92rem;
-    }
-    .stTabs [aria-selected="true"] {
+    }}
+    .stTabs [aria-selected="true"] {{
         background: linear-gradient(135deg, #0284c7, #2563eb) !important;
         color: #ffffff !important;
-    }
+    }}
     </style>
     """,
     unsafe_allow_html=True,
