@@ -1225,8 +1225,8 @@ else:
                 }).sort_values("Original (%)", ascending=False)
                 st.dataframe(delta_df, hide_index=True, use_container_width=True)
 
-    # ==========================================
-    # TAB 4: STUDY BENCHMARKS (CLASSIC GREEN DELTAS + SOFT CHARTS)
+# ==========================================
+    # TAB 4: STUDY BENCHMARKS (DISTINCT VISIBLE CHART COLORS)
     # ==========================================
     with tab_bench:
         st.markdown("#### Calibration & Selective Localization Validation Benchmarks")
@@ -1255,7 +1255,7 @@ else:
                 rel_long = rel_wide.melt("Confidence", var_name="Series", value_name="Empirical Rate")
                 rel_chart = (
                     alt.Chart(rel_long)
-                    .mark_line(point=True, strokeWidth=2.3)
+                    .mark_line(point=True, strokeWidth=2.5)
                     .encode(
                         x=alt.X("Confidence:Q", title="Mean Predicted Confidence"),
                         y=alt.Y("Empirical Rate:Q", title="Observed Positive Rate"),
@@ -1263,7 +1263,14 @@ else:
                             "Series:N",
                             scale=alt.Scale(
                                 domain=["Platt Calibrated", "Ideal Calibration", "Uncalibrated Raw"],
-                                range=[PERIWINKLE, STONE, SLATE_MUTED],
+                                range=["#38bdf8", "#fbbf24", "#c084fc"],
+                            ),
+                        ),
+                        strokeDash=alt.StrokeDash(
+                            "Series:N",
+                            scale=alt.Scale(
+                                domain=["Platt Calibrated", "Ideal Calibration", "Uncalibrated Raw"],
+                                range=[[1, 0], [5, 4], [2, 2]],
                             ),
                         ),
                         tooltip=["Confidence:Q", "Series:N", "Empirical Rate:Q"],
@@ -1291,7 +1298,7 @@ else:
                 })
                 cov_line = (
                     alt.Chart(cov_df)
-                    .mark_line(strokeWidth=2.4, color=PERIWINKLE)
+                    .mark_line(strokeWidth=2.5, color="#38bdf8")
                     .encode(
                         x=alt.X("Coverage:N", sort=None, title="Retained Coverage"),
                         y=alt.Y("Mean IoU:Q", scale=alt.Scale(domain=[0.22, 0.29]), title="Grad-CAM Mean IoU"),
@@ -1300,7 +1307,7 @@ else:
                 )
                 cov_pts = (
                     alt.Chart(cov_df)
-                    .mark_circle(size=85)
+                    .mark_circle(size=95)
                     .encode(
                         x=alt.X("Coverage:N", sort=None),
                         y=alt.Y("Mean IoU:Q"),
@@ -1312,7 +1319,7 @@ else:
                                     "Selected Operating Point (80%)",
                                     "Selective Gain Projection",
                                 ],
-                                range=[SLATE_MUTED, STONE, LAVENDER],
+                                range=["#94a3b8", "#fbbf24", "#c084fc"],
                             ),
                         ),
                         tooltip=["Coverage:N", "Mean IoU:Q", "Status:N"],
