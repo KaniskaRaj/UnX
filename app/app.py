@@ -71,13 +71,19 @@ EMPTY_CARD_BG_CSS = (
     else "background: rgba(24, 21, 26, 0.90);"
 )
 
-# Soft, cohesive reading-room palette for charts & gauges
+# Soft, cohesive reading-room palette for gauges & UI accents
 PERIWINKLE = "#93c5fd"
 LAVENDER = "#c4b5fd"
 STONE = "#d6c7b2"
 SILVER = "#cbd5e1"
 IVORY = "#f8fafc"
 SLATE_MUTED = "#94a3b8"
+
+# Distinct visible chart colors
+CHART_BLUE = "#38bdf8"
+CHART_GOLD = "#fbbf24"
+CHART_VIOLET = "#c084fc"
+CHART_SLATE = "#94a3b8"
 
 # Triage semantic accents
 TRIAGE_LOW = "#6ee7b7"
@@ -510,6 +516,44 @@ DISEASES = [
 ]
 
 
+def validate_chest_xray(pil_img: Image.Image) -> tuple[bool, str]:
+    """
+    Rejects non-radiograph images (such as ID cards, printed documents, or bright/colorful
+    screenshots) before running model inference or Grad-CAM.
+    """
+    arr = np.asarray(pil_img.convert("RGB").resize((224, 224)), dtype=np.float32) / 255.0
+    gray = np.mean(arr, axis=2)
+
+    max_c = np.max(arr, axis=2)
+    min_c = np.min(arr, axis=2)
+    sat = np.where(max_c > 1e-5, (max_c - min_c) / np.maximum(max_c, 1e-5), 0.0)
+    high_sat_ratio = float(np.mean(sat > 0.25))
+
+    bright_white_ratio = float(np.mean(gray > 0.88))
+
+    gray_u8 = np.uint8(gray * 255.0)
+    edges = cv2.Canny(gray_u8, 60, 160)
+    edge_ratio = float(np.mean(edges > 0))
+
+    if bright_white_ratio > 0.42:
+        return (
+            False,
+            f"Excessive bright/white surface ({bright_white_ratio * 100:.1f}% > 0.88 luminance), typical of documents or ID cards rather than a chest radiograph.",
+        )
+    if high_sat_ratio > 0.14:
+        return (
+            False,
+            f"High color saturation ({high_sat_ratio * 100:.1f}% chromatic pixels); frontal chest radiographs are monochrome/grayscale.",
+        )
+    if edge_ratio > 0.22 and bright_white_ratio > 0.20:
+        return (
+            False,
+            f"High fine-edge/text density ({edge_ratio * 100:.1f}%) over a light background.",
+        )
+
+    return True, "Passed radiograph pre-screen."
+
+
 def _extract_state_dict(ckpt):
     if isinstance(ckpt, dict):
         for key in ("model_state_dict", "state_dict", "model"):
@@ -899,6 +943,11 @@ with st.sidebar:
         value=False,
         help="Force-display Grad-CAM on positive scans even when uncertainty exceeds the abstention gate.",
     )
+    bypass_xray_guard = st.checkbox(
+        "Bypass Non-Radiograph Guard",
+        value=False,
+        help="Allow non-radiograph or document-like images through Stage 1/Stage 2 analysis.",
+    )
 
 # ==========================================
 # 4. RADIOGRAPH UPLOAD & SEQUENTIAL WORKFLOW
@@ -927,6 +976,15 @@ if uploaded_file is None:
 else:
     file_bytes = uploaded_file.getvalue()
     img_pil = Image.open(io.BytesIO(file_bytes)).convert("RGB")
+
+    is_valid_xray, guard_reason = validate_chest_xray(img_pil)
+    if not is_valid_xray and not bypass_xray_guard:
+        st.error(
+            f"**Invalid Chest Radiograph Rejected:** {guard_reason} "
+            "Please upload a frontal (PA/AP) chest X-ray, or enable **Bypass Non-Radiograph Guard** in the sidebar to override."
+        )
+        st.image(img_pil, caption=f"Rejected: {uploaded_file.name}", width=320)
+        st.stop()
 
     with st.status("Stage 1: Predicting calibrated pathology probabilities → Stage 2: Evaluating uncertainty & Grad-CAM...", expanded=False) as status:
         res = cached_analysis(file_bytes, False, models_by_seed, platt_ab)
@@ -1111,7 +1169,7 @@ else:
                         st.info(f"Grad-CAM overlay unavailable: {exc}")
 
     # ==========================================
-    # TAB 2: ANIMATED RADIAL UNCERTAINTY GAUGES (SOFT HARMONIOUS PALETTE)
+    # TAB 2: ANIMATED RADIAL UNCERTAINTY GAUGES
     # ==========================================
     with tab_uq:
         st.markdown("#### Multi-Method Uncertainty Quantification")
@@ -1225,7 +1283,7 @@ else:
                 }).sort_values("Original (%)", ascending=False)
                 st.dataframe(delta_df, hide_index=True, use_container_width=True)
 
-# ==========================================
+    # ==========================================
     # TAB 4: STUDY BENCHMARKS (DISTINCT VISIBLE CHART COLORS)
     # ==========================================
     with tab_bench:
@@ -1263,7 +1321,7 @@ else:
                             "Series:N",
                             scale=alt.Scale(
                                 domain=["Platt Calibrated", "Ideal Calibration", "Uncalibrated Raw"],
-                                range=["#38bdf8", "#fbbf24", "#c084fc"],
+                                range=[CHART_BLUE, CHART_GOLD, CHART_VIOLET],
                             ),
                         ),
                         strokeDash=alt.StrokeDash(
@@ -1298,7 +1356,7 @@ else:
                 })
                 cov_line = (
                     alt.Chart(cov_df)
-                    .mark_line(strokeWidth=2.5, color="#38bdf8")
+                    .mark_line(strokeWidth=2.5, color=CHART_BLUE)
                     .encode(
                         x=alt.X("Coverage:N", sort=None, title="Retained Coverage"),
                         y=alt.Y("Mean IoU:Q", scale=alt.Scale(domain=[0.22, 0.29]), title="Grad-CAM Mean IoU"),
@@ -1319,7 +1377,7 @@ else:
                                     "Selected Operating Point (80%)",
                                     "Selective Gain Projection",
                                 ],
-                                range=["#94a3b8", "#fbbf24", "#c084fc"],
+                                range=[CHART_SLATE, CHART_GOLD, CHART_VIOLET],
                             ),
                         ),
                         tooltip=["Coverage:N", "Mean IoU:Q", "Status:N"],
