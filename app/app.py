@@ -71,7 +71,7 @@ EMPTY_CARD_BG_CSS = (
     else "background: rgba(24, 21, 26, 0.90);"
 )
 
-# Soft, cohesive reading-room palette (no harsh red, green, or brown)
+# Soft, cohesive reading-room palette for charts & gauges
 PERIWINKLE = "#93c5fd"
 LAVENDER = "#c4b5fd"
 STONE = "#d6c7b2"
@@ -79,7 +79,7 @@ SILVER = "#cbd5e1"
 IVORY = "#f8fafc"
 SLATE_MUTED = "#94a3b8"
 
-# Triage semantic accents (soft clinical indicators)
+# Triage semantic accents
 TRIAGE_LOW = "#6ee7b7"
 TRIAGE_MED = "#fcd34d"
 TRIAGE_HIGH = "#fca5a5"
@@ -174,20 +174,6 @@ st.markdown(
         background: rgba(255, 255, 255, 0.07) !important;
         border-color: rgba(203, 213, 225, 0.24) !important;
         color: {IVORY} !important;
-    }}
-
-    /* Soft harmonious metric delta badges */
-    [data-testid="stMetricDelta"],
-    [data-testid="stMetricDelta"] > div,
-    [data-testid="stMetricDelta"] svg {{
-        color: {PERIWINKLE} !important;
-        fill: {PERIWINKLE} !important;
-    }}
-    [data-testid="stMetricDelta"] > div {{
-        background-color: rgba(147, 197, 253, 0.11) !important;
-        border: 1px solid rgba(147, 197, 253, 0.24) !important;
-        border-radius: 999px !important;
-        padding: 2px 9px !important;
     }}
 
     .block-container {{
@@ -1171,7 +1157,7 @@ else:
             )
 
     # ==========================================
-    # TAB 3: LEFT-RIGHT REVERSAL AUDIT
+    # TAB 3: LEFT-RIGHT REVERSAL AUDIT (CLASSIC GREEN & RED DELTAS)
     # ==========================================
     with tab_flip:
         st.markdown("#### Anatomical Orientation & Left-Right Reversal Audit")
@@ -1227,9 +1213,9 @@ else:
         with r3:
             with st.container(border=True):
                 m1, m2, m3 = st.columns(3)
-                m1.metric("Temp. Scaling", f"{rev_res['ts_unc_pct']:.1f}%", f"{rev_res['ts_unc_pct'] - ts_pct:+.1f}%", delta_color="off")
-                m2.metric("MC Dropout", f"{rev_res['mc_unc_pct']:.1f}%", f"{rev_res['mc_unc_pct'] - mc_pct:+.1f}%", delta_color="off")
-                m3.metric("Ensemble", f"{rev_res['ens_unc_pct']:.1f}%", f"{rev_res['ens_unc_pct'] - ens_pct:+.1f}%", delta_color="off")
+                m1.metric("Temp. Scaling", f"{rev_res['ts_unc_pct']:.1f}%", f"{rev_res['ts_unc_pct'] - ts_pct:+.1f}%", delta_color="normal")
+                m2.metric("MC Dropout", f"{rev_res['mc_unc_pct']:.1f}%", f"{rev_res['mc_unc_pct'] - mc_pct:+.1f}%", delta_color="normal")
+                m3.metric("Ensemble", f"{rev_res['ens_unc_pct']:.1f}%", f"{rev_res['ens_unc_pct'] - ens_pct:+.1f}%", delta_color="normal")
 
                 delta_df = pd.DataFrame({
                     "Pathology": DISEASES,
@@ -1240,7 +1226,7 @@ else:
                 st.dataframe(delta_df, hide_index=True, use_container_width=True)
 
     # ==========================================
-    # TAB 4: STUDY BENCHMARKS & RELIABILITY CURVES (SOFT HARMONIOUS COLORS)
+    # TAB 4: STUDY BENCHMARKS (CLASSIC GREEN DELTAS + SOFT CHARTS)
     # ==========================================
     with tab_bench:
         st.markdown("#### Calibration & Selective Localization Validation Benchmarks")
@@ -1251,10 +1237,10 @@ else:
                 st.metric("Mean Grad-CAM IoU (100% Coverage)", "0.2404", "Baseline n = 697 boxed scans", delta_color="off")
         with b2:
             with st.container(border=True):
-                st.metric("Mean Grad-CAM IoU (80% Coverage)", "0.2629", "+0.0225 gain via Temp. Scaling", delta_color="off")
+                st.metric("Mean Grad-CAM IoU (80% Coverage)", "0.2629", "+0.0225 gain via Temp. Scaling", delta_color="normal")
         with b3:
             with st.container(border=True):
-                st.metric("Platt Calibration ECE Reduction", "~97%", "0.3770 → 0.0115 on NIH Test Set", delta_color="off")
+                st.metric("Platt Calibration ECE Reduction", "~97%", "+96.95% ECE drop (0.3770 → 0.0115)", delta_color="normal")
 
         c_rel, c_cov = st.columns(2, gap="medium")
         with c_rel:
