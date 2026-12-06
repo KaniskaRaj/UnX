@@ -1,3 +1,4 @@
+import base64
 from datetime import datetime, timezone
 import io
 import json
@@ -25,12 +26,55 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# Nude / Warm Sand palette on deep charcoal-espresso surfaces
-NUDE_ACCENT = "#d6c7b2"
-NUDE_DEEP = "#8c775f"
-OK = "#78a68a"
-WARN = "#d9a76a"
-BAD = "#c96f6b"
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def _load_bg_data_uri() -> str:
+    candidates = [
+        BASE_DIR / "assets" / "radiology_bg.jpg",
+        BASE_DIR / "assets" / "radiology_bg.png",
+        BASE_DIR / "app" / "radiology_bg.jpg",
+        BASE_DIR / "app" / "radiology_bg.png",
+    ]
+    for p in candidates:
+        if p.exists():
+            mime = "image/png" if p.suffix.lower() == ".png" else "image/jpeg"
+            b64 = base64.b64encode(p.read_bytes()).decode("ascii")
+            return f"data:{mime};base64,{b64}"
+    return ""
+
+
+BG_IMAGE_URI = _load_bg_data_uri()
+HEADER_BG_CSS = (
+    f"""
+    background-image:
+        linear-gradient(95deg, rgba(13, 15, 19, 0.94) 0%, rgba(18, 21, 27, 0.84) 55%, rgba(13, 15, 19, 0.78) 100%),
+        url("{BG_IMAGE_URI}");
+    background-size: cover;
+    background-position: right center;
+    """
+    if BG_IMAGE_URI
+    else "background: linear-gradient(135deg, #101216 0%, #171a21 55%, #1e222b 100%);"
+)
+
+EMPTY_CARD_BG_CSS = (
+    f"""
+    background-image:
+        linear-gradient(180deg, rgba(16, 18, 23, 0.88) 0%, rgba(16, 18, 23, 0.93) 100%),
+        url("{BG_IMAGE_URI}");
+    background-size: cover;
+    background-position: center 30%;
+    """
+    if BG_IMAGE_URI
+    else "background: rgba(22, 25, 32, 0.85);"
+)
+
+# Clean neutral silver-ivory & charcoal palette
+ACCENT_LIGHT = "#e5e7eb"
+ACCENT_SOFT = "#cbd5e1"
+OK = "#6ee7b7"
+WARN = "#fcd34d"
+BAD = "#fca5a5"
 
 st.markdown(
     f"""
@@ -67,18 +111,18 @@ st.markdown(
     }}
 
     @keyframes beaconGreen {{
-        0%, 100% {{ box-shadow: 0 0 0 0 rgba(120, 166, 138, 0.45); }}
-        50% {{ box-shadow: 0 0 0 8px rgba(120, 166, 138, 0); }}
+        0%, 100% {{ box-shadow: 0 0 0 0 rgba(110, 231, 183, 0.45); }}
+        50% {{ box-shadow: 0 0 0 8px rgba(110, 231, 183, 0); }}
     }}
 
     @keyframes beaconAmber {{
-        0%, 100% {{ box-shadow: 0 0 0 0 rgba(217, 167, 106, 0.45); }}
-        50% {{ box-shadow: 0 0 0 8px rgba(217, 167, 106, 0); }}
+        0%, 100% {{ box-shadow: 0 0 0 0 rgba(252, 211, 77, 0.45); }}
+        50% {{ box-shadow: 0 0 0 8px rgba(252, 211, 77, 0); }}
     }}
 
     @keyframes beaconRed {{
-        0%, 100% {{ box-shadow: 0 0 0 0 rgba(201, 111, 107, 0.45); }}
-        50% {{ box-shadow: 0 0 0 8px rgba(201, 111, 107, 0); }}
+        0%, 100% {{ box-shadow: 0 0 0 0 rgba(252, 165, 165, 0.45); }}
+        50% {{ box-shadow: 0 0 0 8px rgba(252, 165, 165, 0); }}
     }}
 
     .anim-1 {{ animation: slideFadeIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards; }}
@@ -87,13 +131,12 @@ st.markdown(
 
     /* Top Workstation Command Header */
     .pacs-header {{
-        background: radial-gradient(circle at 88% 20%, rgba(214, 199, 178, 0.14), transparent 45%),
-                    linear-gradient(135deg, #12100e 0%, #1c1815 55%, #26201b 100%);
-        border: 1px solid rgba(214, 199, 178, 0.24);
-        border-radius: 18px;
-        padding: 1.55rem 2rem;
+        {HEADER_BG_CSS}
+        border: 1px solid rgba(226, 232, 240, 0.16);
+        border-radius: 16px;
+        padding: 1.6rem 2rem;
         margin-bottom: 1.25rem;
-        box-shadow: 0 18px 40px -15px rgba(10, 8, 6, 0.65);
+        box-shadow: 0 18px 40px -15px rgba(0, 0, 0, 0.65);
         display: flex;
         justify-content: space-between;
         align-items: center;
@@ -104,9 +147,9 @@ st.markdown(
         display: inline-flex;
         align-items: center;
         gap: 7px;
-        background: rgba(214, 199, 178, 0.10);
-        border: 1px solid rgba(214, 199, 178, 0.32);
-        color: #e6dac8;
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(226, 232, 240, 0.22);
+        color: #e2e8f0;
         padding: 4px 12px;
         border-radius: 999px;
         font-size: 0.74rem;
@@ -115,14 +158,14 @@ st.markdown(
         text-transform: uppercase;
     }}
     .pacs-title {{
-        color: #f6f1ea !important;
+        color: #f8fafc !important;
         font-size: 1.9rem !important;
         font-weight: 700 !important;
         letter-spacing: -0.01em;
         margin: 8px 0 4px 0 !important;
     }}
     .pacs-sub {{
-        color: #b8aba0 !important;
+        color: #cbd5e1 !important;
         font-size: 0.95rem !important;
         margin: 0 !important;
     }}
@@ -132,24 +175,33 @@ st.markdown(
         flex-wrap: wrap;
     }}
     .pacs-chip {{
-        background: rgba(20, 17, 15, 0.78);
-        border: 1px solid rgba(214, 199, 178, 0.18);
+        background: rgba(13, 15, 19, 0.82);
+        border: 1px solid rgba(226, 232, 240, 0.16);
         border-radius: 12px;
         padding: 8px 14px;
         text-align: left;
+        backdrop-filter: blur(4px);
     }}
     .pacs-chip-label {{
         font-size: 0.70rem;
-        color: #a8998c;
+        color: #94a3b8;
         text-transform: uppercase;
         letter-spacing: 0.06em;
         font-weight: 700;
     }}
     .pacs-chip-val {{
         font-size: 0.88rem;
-        color: #efe6da;
+        color: #f1f5f9;
         font-weight: 700;
         font-family: 'JetBrains Mono', monospace;
+    }}
+
+    /* Empty State Shadow Hero */
+    .empty-hero {{
+        {EMPTY_CARD_BG_CSS}
+        border-radius: 14px;
+        text-align: center;
+        padding: 3rem 1.5rem;
     }}
 
     /* Step Section Divider */
@@ -160,8 +212,9 @@ st.markdown(
         margin: 0.45rem 0 0.65rem 0;
     }}
     .step-num {{
-        background: linear-gradient(135deg, #9c8468, #735f48);
-        color: #fbf7f2;
+        background: #272b36;
+        border: 1px solid rgba(226, 232, 240, 0.24);
+        color: #f8fafc;
         font-size: 0.74rem;
         font-weight: 700;
         padding: 3px 10px;
@@ -174,7 +227,7 @@ st.markdown(
         font-weight: 700;
         letter-spacing: 0.04em;
         text-transform: uppercase;
-        opacity: 0.88;
+        color: #cbd5e1;
     }}
 
     /* Stage 1 Primary Diagnostic Verdict Card */
@@ -188,15 +241,15 @@ st.markdown(
         align-items: center;
         flex-wrap: wrap;
         gap: 16px;
-        box-shadow: 0 12px 28px -10px rgba(0, 0, 0, 0.25);
+        box-shadow: 0 12px 28px -10px rgba(0, 0, 0, 0.30);
     }}
     .verdict-normal {{
-        background: linear-gradient(135deg, rgba(120, 166, 138, 0.14), rgba(85, 128, 102, 0.05));
-        border-color: rgba(120, 166, 138, 0.42);
+        background: linear-gradient(135deg, rgba(110, 231, 183, 0.10), rgba(16, 185, 129, 0.03));
+        border-color: rgba(110, 231, 183, 0.35);
     }}
     .verdict-positive {{
-        background: linear-gradient(135deg, rgba(214, 199, 178, 0.15), rgba(140, 119, 95, 0.06));
-        border-color: rgba(214, 199, 178, 0.45);
+        background: linear-gradient(135deg, rgba(226, 232, 240, 0.10), rgba(148, 163, 184, 0.04));
+        border-color: rgba(226, 232, 240, 0.32);
     }}
     .verdict-kicker {{
         font-size: 0.76rem;
@@ -220,8 +273,8 @@ st.markdown(
         border-radius: 14px;
         text-align: center;
         font-family: 'JetBrains Mono', monospace;
-        border: 1px solid rgba(214, 199, 178, 0.22);
-        background: rgba(20, 17, 15, 0.78);
+        border: 1px solid rgba(226, 232, 240, 0.20);
+        background: rgba(15, 17, 21, 0.82);
     }}
 
     /* Stage 2 Safety Triage Strip */
@@ -237,16 +290,16 @@ st.markdown(
         border: 1px solid;
     }}
     .triage-low {{
-        background: rgba(120, 166, 138, 0.11);
-        border-color: rgba(120, 166, 138, 0.36);
+        background: rgba(110, 231, 183, 0.08);
+        border-color: rgba(110, 231, 183, 0.30);
     }}
     .triage-med {{
-        background: rgba(217, 167, 106, 0.12);
-        border-color: rgba(217, 167, 106, 0.40);
+        background: rgba(252, 211, 77, 0.09);
+        border-color: rgba(252, 211, 77, 0.34);
     }}
     .triage-high {{
-        background: rgba(201, 111, 107, 0.12);
-        border-color: rgba(201, 111, 107, 0.42);
+        background: rgba(252, 165, 165, 0.10);
+        border-color: rgba(252, 165, 165, 0.36);
     }}
     .beacon {{
         width: 11px;
@@ -256,9 +309,9 @@ st.markdown(
         margin-right: 12px;
         flex-shrink: 0;
     }}
-    .beacon-green {{ background: #78a68a; animation: beaconGreen 2s infinite; }}
-    .beacon-amber {{ background: #d9a76a; animation: beaconAmber 1.8s infinite; }}
-    .beacon-red   {{ background: #c96f6b; animation: beaconRed 1.5s infinite; }}
+    .beacon-green {{ background: #6ee7b7; animation: beaconGreen 2s infinite; }}
+    .beacon-amber {{ background: #fcd34d; animation: beaconAmber 1.8s infinite; }}
+    .beacon-red   {{ background: #fca5a5; animation: beaconRed 1.5s infinite; }}
 
     .ood-pill {{
         display: inline-flex;
@@ -274,12 +327,12 @@ st.markdown(
     /* Native Container Styling */
     [data-testid="stVerticalBlockBorderWrapper"] {{
         border-radius: 16px !important;
-        border-color: rgba(214, 199, 178, 0.18) !important;
+        border-color: rgba(226, 232, 240, 0.15) !important;
         background: var(--secondary-background-color);
         transition: border-color 0.22s ease, box-shadow 0.22s ease;
     }}
     [data-testid="stVerticalBlockBorderWrapper"]:hover {{
-        border-color: rgba(214, 199, 178, 0.42) !important;
+        border-color: rgba(226, 232, 240, 0.34) !important;
         box-shadow: 0 14px 30px -12px rgba(0, 0, 0, 0.35);
     }}
 
@@ -307,7 +360,7 @@ st.markdown(
         position: relative;
         width: 100%;
         height: 9px;
-        background: rgba(214, 199, 178, 0.14);
+        background: rgba(226, 232, 240, 0.12);
         border-radius: 999px;
     }}
     .prob-bar-fill {{
@@ -320,14 +373,14 @@ st.markdown(
         top: -3px;
         bottom: -3px;
         width: 2px;
-        background: #c96f6b;
+        background: #f87171;
         border-radius: 2px;
     }}
 
     /* Radial Gauge Cards for Uncertainty Methods */
     .gauge-card {{
         background: var(--secondary-background-color);
-        border: 1px solid rgba(214, 199, 178, 0.18);
+        border: 1px solid rgba(226, 232, 240, 0.16);
         border-radius: 16px;
         padding: 1.3rem 1.35rem;
         text-align: center;
@@ -335,7 +388,7 @@ st.markdown(
     }}
     .gauge-card:hover {{
         transform: translateY(-4px);
-        border-color: #d6c7b2;
+        border-color: #cbd5e1;
     }}
     .gauge-badge {{
         display: inline-block;
@@ -353,7 +406,7 @@ st.markdown(
         background: var(--secondary-background-color);
         padding: 6px;
         border-radius: 14px;
-        border: 1px solid rgba(214, 199, 178, 0.16);
+        border: 1px solid rgba(226, 232, 240, 0.14);
     }}
     .stTabs [data-baseweb="tab"] {{
         border-radius: 10px;
@@ -362,8 +415,9 @@ st.markdown(
         font-size: 0.92rem;
     }}
     .stTabs [aria-selected="true"] {{
-        background: linear-gradient(135deg, #9c8468, #735f48) !important;
-        color: #fbf7f2 !important;
+        background: #272b36 !important;
+        border: 1px solid rgba(226, 232, 240, 0.26) !important;
+        color: #f8fafc !important;
     }}
     </style>
     """,
@@ -373,7 +427,6 @@ st.markdown(
 # ==========================================
 # 2. CONSTANTS & MODEL LOADING
 # ==========================================
-BASE_DIR = Path(__file__).resolve().parent.parent
 DRIVE_DIR = Path("/content/drive/MyDrive/UnCXR_Dataset")
 CKPT_DIR = BASE_DIR / "checkpoints"
 PREDS_DIR = (DRIVE_DIR / "preds") if (DRIVE_DIR / "preds").exists() else (BASE_DIR / "preds")
@@ -649,12 +702,12 @@ def render_probability_bars(probs: np.ndarray, disease_thresh_pct: float):
         bar_w = min(max(prob_pct, 1.5), 100.0)
         is_pos = prob_pct >= disease_thresh_pct
         bar_grad = (
-            "linear-gradient(90deg, #8c775f, #d6c7b2)"
+            "linear-gradient(90deg, #94a3b8, #f1f5f9)"
             if is_pos
-            else "linear-gradient(90deg, #47413b, #665e56)"
+            else "linear-gradient(90deg, #334155, #475569)"
         )
         badge = (
-            "<span style='background:rgba(214,199,178,0.14); color:#e6dac8; border:1px solid rgba(214,199,178,0.35); "
+            "<span style='background:rgba(241,245,249,0.10); color:#f1f5f9; border:1px solid rgba(241,245,249,0.28); "
             "padding:1px 7px; border-radius:999px; font-size:0.68rem; font-weight:700; margin-left:6px;'>DETECTED</span>"
             if is_pos
             else ""
@@ -674,7 +727,7 @@ def render_probability_bars(probs: np.ndarray, disease_thresh_pct: float):
         """
     html += (
         f"<div style='font-size:0.80rem; opacity:0.78; margin-top:8px;'>"
-        f"Marker indicates the <b>{disease_thresh_pct:.1f}%</b> clinical detection cutoff.</div>"
+        f"Crimson marker indicates the <b>{disease_thresh_pct:.1f}%</b> clinical detection cutoff.</div>"
     )
     st.markdown(html, unsafe_allow_html=True)
 
@@ -700,7 +753,7 @@ def render_radial_gauge_card(
                 {title}
             </div>
             <svg width="116" height="116" viewBox="0 0 100 100" style="display:block; margin:0 auto 8px auto;">
-                <circle cx="50" cy="50" r="40" fill="none" stroke="rgba(214,199,178,0.16)" stroke-width="9" />
+                <circle cx="50" cy="50" r="40" fill="none" stroke="rgba(226,232,240,0.14)" stroke-width="9" />
                 <circle cx="50" cy="50" r="40" fill="none" stroke="{accent_hex}" stroke-width="9"
                         stroke-linecap="round"
                         stroke-dasharray="{circumference}"
@@ -812,10 +865,10 @@ if uploaded_file is None:
     with st.container(border=True):
         st.markdown(
             """
-            <div class="anim-2" style="text-align:center; padding:2.4rem 1.2rem;">
-                <div style="font-size:2.4rem; margin-bottom:0.5rem;">🩻</div>
+            <div class="empty-hero anim-2">
+                <div style="font-size:2.2rem; margin-bottom:0.5rem;">🩻</div>
                 <div style="font-size:1.22rem; font-weight:700; margin-bottom:0.4rem;">Awaiting Chest Radiograph</div>
-                <div style="opacity:0.84; max-width:600px; margin:0 auto; font-size:0.96rem; line-height:1.55;">
+                <div style="opacity:0.86; max-width:600px; margin:0 auto; font-size:0.96rem; line-height:1.55;">
                     Upload a frontal chest X-ray above to initiate the two-stage clinical pipeline:<br>
                     <b>Stage 1:</b> Predict Per-Class Platt calibrated probabilities & classify the Major Finding (or <b>Normal</b> if below cutoff).<br>
                     <b>Stage 2:</b> Evaluate Temperature Scaling, 20-pass MC Dropout, 3-Model Ensemble uncertainty & automated Grad-CAM.
@@ -863,8 +916,8 @@ else:
             f"""
             <div class="verdict-card verdict-normal anim-1">
                 <div>
-                    <div class="verdict-kicker" style="color:#78a68a;">Primary Screening Verdict</div>
-                    <div class="verdict-main" style="color:#8fc0a2;">NORMAL — No Significant Pathology Detected</div>
+                    <div class="verdict-kicker" style="color:#6ee7b7;">Primary Screening Verdict</div>
+                    <div class="verdict-main" style="color:#6ee7b7;">NORMAL — No Significant Pathology Detected</div>
                     <div class="verdict-sub">
                         All 7 calibrated pathology probabilities fall below the <b>{disease_thresh_pct:.1f}%</b> detection threshold
                         (highest sub-threshold signal: <b>{DISEASES[top_idx]}</b> at <b>{top_prob_pct:.2f}%</b>).
@@ -872,7 +925,7 @@ else:
                 </div>
                 <div class="verdict-score-pill">
                     <div style="font-size:0.68rem; opacity:0.72; text-transform:uppercase;">Peak Signal</div>
-                    <div style="font-size:1.25rem; font-weight:800; color:#8fc0a2;">{top_prob_pct:.2f}%</div>
+                    <div style="font-size:1.25rem; font-weight:800; color:#6ee7b7;">{top_prob_pct:.2f}%</div>
                     <div style="font-size:0.72rem; opacity:0.75;">Cutoff: {disease_thresh_pct:.1f}%</div>
                 </div>
             </div>
@@ -889,15 +942,15 @@ else:
             f"""
             <div class="verdict-card verdict-positive anim-1">
                 <div>
-                    <div class="verdict-kicker" style="color:#d6c7b2;">Major Diagnostic Finding</div>
-                    <div class="verdict-main" style="color:#e6dac8;">{DISEASES[top_idx].upper()}</div>
+                    <div class="verdict-kicker" style="color:#cbd5e1;">Major Diagnostic Finding</div>
+                    <div class="verdict-main" style="color:#f8fafc;">{DISEASES[top_idx].upper()}</div>
                     <div class="verdict-sub">
                         Exceeds the <b>{disease_thresh_pct:.1f}%</b> clinical detection threshold{co_str}
                     </div>
                 </div>
                 <div class="verdict-score-pill">
                     <div style="font-size:0.68rem; opacity:0.72; text-transform:uppercase;">Calibrated Prob.</div>
-                    <div style="font-size:1.35rem; font-weight:800; color:#e6dac8;">{top_prob_pct:.2f}%</div>
+                    <div style="font-size:1.35rem; font-weight:800; color:#f8fafc;">{top_prob_pct:.2f}%</div>
                     <div style="font-size:0.72rem; opacity:0.75;">Cutoff: {disease_thresh_pct:.1f}%</div>
                 </div>
             </div>
@@ -919,10 +972,10 @@ else:
     )
     ood_shift = ens_pct >= OOD_ENS_PCT_THRESHOLD
     ood_badge_html = (
-        '<span class="ood-pill" style="background:rgba(217,167,106,0.16); color:#e3b87d; border:1px solid rgba(217,167,106,0.42);">'
+        '<span class="ood-pill" style="background:rgba(252,211,77,0.14); color:#fcd34d; border:1px solid rgba(252,211,77,0.38);">'
         '⚠ ELEVATED EPISTEMIC / OOD SHIFT</span>'
         if ood_shift
-        else '<span class="ood-pill" style="background:rgba(120,166,138,0.15); color:#8fc0a2; border:1px solid rgba(120,166,138,0.38);">'
+        else '<span class="ood-pill" style="background:rgba(110,231,183,0.12); color:#6ee7b7; border:1px solid rgba(110,231,183,0.34);">'
         '✓ IN-DISTRIBUTION CONSISTENT</span>'
     )
     uq_explanation = describe_uncertainty_source(ts_pct, ens_pct)
@@ -977,7 +1030,7 @@ else:
                 cam_badge = "NONE (NORMAL)" if is_normal else DISEASES[top_idx].upper()
                 st.markdown(
                     f'<div class="panel-title"><span>Grad-CAM Saliency</span>'
-                    f'<span class="mono" style="font-size:0.75rem; color:#d6c7b2;">{cam_badge}</span></div>',
+                    f'<span class="mono" style="font-size:0.75rem; color:#e2e8f0;">{cam_badge}</span></div>',
                     unsafe_allow_html=True,
                 )
 
@@ -1025,9 +1078,9 @@ else:
                 rank_label="RANK #1 • AUPRC 0.4818",
                 pct=ts_pct,
                 subtitle=f"Predictive Entropy (T = {TEMP_SCALAR})",
-                accent_hex="#d6c7b2",
-                pill_bg="rgba(214, 199, 178, 0.14)",
-                pill_fg="#e6dac8",
+                accent_hex="#f1f5f9",
+                pill_bg="rgba(241, 245, 249, 0.12)",
+                pill_fg="#f8fafc",
                 anim_cls="anim-1",
             )
 
@@ -1037,9 +1090,9 @@ else:
                 rank_label="RANK #2 • AUPRC 0.4415",
                 pct=mc_pct,
                 subtitle=f"Epistemic Std: {res['mc_raw_std']:.4f}",
-                accent_hex="#b59e84",
-                pill_bg="rgba(181, 158, 132, 0.16)",
-                pill_fg="#d9c6b0",
+                accent_hex="#cbd5e1",
+                pill_bg="rgba(203, 213, 225, 0.12)",
+                pill_fg="#e2e8f0",
                 anim_cls="anim-2",
             )
 
@@ -1049,9 +1102,9 @@ else:
                 rank_label="RANK #3 • AUPRC 0.3945",
                 pct=ens_pct,
                 subtitle=f"Ensemble Std: {res['ens_raw_std']:.4f}",
-                accent_hex="#9c8468",
-                pill_bg="rgba(156, 132, 104, 0.16)",
-                pill_fg="#cbb89f",
+                accent_hex="#94a3b8",
+                pill_bg="rgba(148, 163, 184, 0.14)",
+                pill_fg="#cbd5e1",
                 anim_cls="anim-3",
             )
 
@@ -1092,7 +1145,7 @@ else:
         with r2:
             with st.container(border=True):
                 title_right = "Mirrored Radiograph" if is_normal else "Mirrored Grad-CAM"
-                st.markdown(f'<div class="panel-title"><span>{title_right}</span><span class="mono" style="font-size:0.74rem; color:#d9a76a;">L/R FLIPPED</span></div>', unsafe_allow_html=True)
+                st.markdown(f'<div class="panel-title"><span>{title_right}</span><span class="mono" style="font-size:0.74rem; color:#fcd34d;">L/R FLIPPED</span></div>', unsafe_allow_html=True)
                 if is_normal:
                     st.image(rev_pil, caption="Reversed L/R Orientation (Normal Scan)", use_container_width=True)
                 else:
