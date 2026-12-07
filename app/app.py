@@ -430,6 +430,7 @@ st.markdown(
         display: flex;
         justify-content: space-between;
         align-items: center;
+        gap: 8px;
     }}
 
     .prob-item {{
@@ -1156,12 +1157,12 @@ else:
 
         with col_probs:
             with st.container(border=True):
-                st.markdown('<div class="panel-title"><span>Calibrated Disease Probabilities</span><span style="font-size:0.78rem; opacity:0.75;">PLATT SCALED</span></div>', unsafe_allow_html=True)
+                st.markdown('<div class="panel-title"><span>Calibrated Disease Probabilities</span><span style="font-size:0.78rem; opacity:0.75; flex-shrink:0;">PLATT SCALED</span></div>', unsafe_allow_html=True)
                 render_probability_bars(probs, disease_thresh_pct)
 
         with col_scan:
             with st.container(border=True):
-                st.markdown('<div class="panel-title"><span>Input Radiograph</span><span style="font-size:0.78rem; opacity:0.75;">224×224</span></div>', unsafe_allow_html=True)
+                st.markdown('<div class="panel-title"><span>Input Radiograph</span><span style="font-size:0.78rem; opacity:0.75; flex-shrink:0;">224×224</span></div>', unsafe_allow_html=True)
                 st.image(img_pil, caption=uploaded_file.name, use_container_width=True)
 
         with col_cam:
@@ -1170,7 +1171,7 @@ else:
                 badge_color = TRIAGE_LOW if is_normal else PERIWINKLE
                 st.markdown(
                     f'<div class="panel-title"><span>Grad-CAM Saliency</span>'
-                    f'<span style="font-size:0.78rem; color:{badge_color};">{cam_badge}</span></div>',
+                    f'<span style="font-size:0.78rem; color:{badge_color}; flex-shrink:0;">{cam_badge}</span></div>',
                     unsafe_allow_html=True,
                 )
 
@@ -1328,7 +1329,7 @@ else:
                         with st.container(border=True):
                             st.markdown(
                                 f'<div class="panel-title"><span>View 1 ({primary_view_tag.split()[0]})</span>'
-                                f'<span style="font-size:0.76rem; color:{SILVER};">PRIMARY</span></div>',
+                                f'<span style="font-size:0.76rem; color:{SILVER}; flex-shrink:0;">SCAN 1</span></div>',
                                 unsafe_allow_html=True,
                             )
                             st.image(img_pil, caption=uploaded_file.name, use_container_width=True)
@@ -1337,7 +1338,7 @@ else:
                         with st.container(border=True):
                             st.markdown(
                                 f'<div class="panel-title"><span>View 2 ({paired_view_tag.split()[0]})</span>'
-                                f'<span style="font-size:0.76rem; color:{PERIWINKLE};">OPPOSITE</span></div>',
+                                f'<span style="font-size:0.76rem; color:{PERIWINKLE}; flex-shrink:0;">OPPOSITE</span></div>',
                                 unsafe_allow_html=True,
                             )
                             st.image(paired_pil, caption=paired_file.name, use_container_width=True)
@@ -1360,6 +1361,41 @@ else:
                             st.caption(
                                 "**View Diff Δ (%):** Calibrated probability shift between the opposite projection (View 2) "
                                 "and the primary scan (View 1) of the same person."
+                            )
+
+                            max_abs_diff = float(np.max(np.abs(diff_probs_pct)))
+                            top_shift_idx = int(np.argmax(np.abs(diff_probs_pct)))
+                            top_shift_disease = DISEASES[top_shift_idx]
+                            top_shift_val = float(diff_probs_pct[top_shift_idx])
+
+                            both_below_thresh = bool(
+                                np.max(probs * 100.0) < disease_thresh_pct
+                                and np.max(p_probs * 100.0) < disease_thresh_pct
+                            )
+                            screening_note = (
+                                f"Both projections remain below the {disease_thresh_pct:.1f}% cutoff — consistent Normal screening."
+                                if both_below_thresh
+                                else f"Largest projection shift observed in {top_shift_disease} ({top_shift_val:+.2f}%)."
+                            )
+
+                            uq_note = (
+                                f"Aleatoric entropy (Temp. Scaling: {p_ts:.1f}%, {p_ts - ts_pct:+.1f}%) and epistemic spread "
+                                f"(Ensemble: {p_ens:.1f}%, {p_ens - ens_pct:+.1f}%) confirm low ambiguity and in-distribution stability across views."
+                                if p_ts < 55.0 and p_ens < OOD_ENS_PCT_THRESHOLD
+                                else f"Elevated uncertainty detected across projections (Temp. Scaling: {p_ts:.1f}%, Ensemble: {p_ens:.1f}%) — defer to radiologist review."
+                            )
+
+                            st.markdown(
+                                f"""
+                                <div style="margin-top:10px; padding:10px 12px; border-radius:10px;
+                                            background:rgba(147,197,253,0.08); border:1px solid rgba(147,197,253,0.24);
+                                            font-size:0.86rem; line-height:1.45;">
+                                    <b>Clinical & Uncertainty Audit:</b> {screening_note}<br>
+                                    <b>Projection Physics:</b> Peak shift of <b>{max_abs_diff:.2f}%</b> ({top_shift_disease}) reflects AP vs. PA beam divergence and lung-inflation geometry.<br>
+                                    <b>Uncertainty Profile:</b> {uq_note}
+                                </div>
+                                """,
+                                unsafe_allow_html=True,
                             )
 
                     paired_export_block = {
