@@ -10,7 +10,7 @@ import altair as alt
 import cv2
 import numpy as np
 import pandas as pd
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, UnidentifiedImageError
 from pytorch_grad_cam import GradCAM
 from pytorch_grad_cam.utils.model_targets import ClassifierOutputTarget
 import streamlit as st
@@ -106,7 +106,7 @@ st.markdown(
         font-variant-numeric: tabular-nums;
     }}
 
-    /* Ensure Material Icons retain their icon font (prevents 'keyboard_double' and duplicate 'upload' text) */
+    /* Ensure Material Icons retain their icon font */
     [data-testid="stIconMaterial"], .material-icons, .material-symbols-rounded, .material-symbols-outlined {{
         font-family: "Material Symbols Rounded", "Material Icons", sans-serif !important;
     }}
@@ -115,7 +115,7 @@ st.markdown(
         scroll-behavior: smooth;
     }}
 
-    /* Clean neutral silver-slate sliders & checkboxes (zero green/teal residual) */
+    /* Clean neutral silver-slate sliders, checkboxes, and radio controls */
     [data-testid="stSlider"] [data-baseweb="slider"] > div > div {{
         background-color: rgba(203, 213, 225, 0.22) !important;
     }}
@@ -146,7 +146,12 @@ st.markdown(
         color: #111013 !important;
     }}
 
-    /* Neutral frosted-slate active tab styling (no brown box or teal bar) */
+    [data-testid="stRadio"] [role="radiogroup"] [aria-checked="true"] > div:first-child {{
+        border-color: {PERIWINKLE} !important;
+        background-color: {PERIWINKLE} !important;
+    }}
+
+    /* Neutral frosted-slate active tab styling */
     .stTabs [data-baseweb="tab-list"] {{
         gap: 8px;
         background: var(--secondary-background-color);
@@ -156,9 +161,9 @@ st.markdown(
     }}
     .stTabs [data-baseweb="tab"] {{
         border-radius: 10px;
-        padding: 8px 16px;
+        padding: 8px 14px;
         font-weight: 700;
-        font-size: 0.96rem;
+        font-size: 0.94rem;
         color: {SLATE_MUTED} !important;
         background: transparent !important;
         border: 1px solid transparent !important;
@@ -516,12 +521,41 @@ DISEASES = [
 ]
 
 
-def validate_chest_xray(pil_img: Image.Image) -> tuple[bool, str]:
+def load_and_validate_image(file_bytes: bytes, allow_non_xray_bypass: bool = False):
     """
-    Rejects non-radiograph images (such as ID cards, printed documents, or bright/colorful
-    screenshots) before running model inference or Grad-CAM.
+    Validates file integrity, dimensions, aspect ratio, and radiograph appearance.
+    Returns (pil_image_or_None, is_valid, reason_message).
     """
-    arr = np.asarray(pil_img.convert("RGB").resize((224, 224)), dtype=np.float32) / 255.0
+    if not file_bytes:
+        return None, False, "Uploaded file is empty (0 bytes)."
+
+    try:
+        with Image.open(io.BytesIO(file_bytes)) as check_img:
+            check_img.verify()
+        pil_img = Image.open(io.BytesIO(file_bytes)).convert("RGB")
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        return None, False, f"Corrupted or unreadable image file ({exc})."
+
+    w, h = pil_img.size
+    if min(w, h) < 64:
+        return (
+            pil_img,
+            False,
+            f"Image resolution too small ({w}×{h} px); minimum required dimension is 64×64 px.",
+        )
+
+    aspect_ratio = max(w, h) / float(max(min(w, h), 1))
+    if aspect_ratio > 3.2:
+        return (
+            pil_img,
+            False,
+            f"Extreme aspect ratio ({aspect_ratio:.1f}:1); chest radiographs are near-square/standard frontal frames.",
+        )
+
+    if allow_non_xray_bypass:
+        return pil_img, True, "Bypass enabled for non-radiograph inspection."
+
+    arr = np.asarray(pil_img.resize((224, 224)), dtype=np.float32) / 255.0
     gray = np.mean(arr, axis=2)
 
     max_c = np.max(arr, axis=2)
@@ -537,21 +571,24 @@ def validate_chest_xray(pil_img: Image.Image) -> tuple[bool, str]:
 
     if bright_white_ratio > 0.42:
         return (
+            pil_img,
             False,
             f"Excessive bright/white surface ({bright_white_ratio * 100:.1f}% > 0.88 luminance), typical of documents or ID cards rather than a chest radiograph.",
         )
     if high_sat_ratio > 0.14:
         return (
+            pil_img,
             False,
             f"High color saturation ({high_sat_ratio * 100:.1f}% chromatic pixels); frontal chest radiographs are monochrome/grayscale.",
         )
     if edge_ratio > 0.22 and bright_white_ratio > 0.20:
         return (
+            pil_img,
             False,
             f"High fine-edge/text density ({edge_ratio * 100:.1f}%) over a light background.",
         )
 
-    return True, "Passed radiograph pre-screen."
+    return pil_img, True, "Passed input & radiograph pre-screen."
 
 
 def _extract_state_dict(ckpt):
@@ -975,15 +1012,17 @@ if uploaded_file is None:
         )
 else:
     file_bytes = uploaded_file.getvalue()
-    img_pil = Image.open(io.BytesIO(file_bytes)).convert("RGB")
+    img_pil, is_valid_xray, guard_reason = load_and_validate_image(
+        file_bytes, allow_non_xray_bypass=bypass_xray_guard
+    )
 
-    is_valid_xray, guard_reason = validate_chest_xray(img_pil)
-    if not is_valid_xray and not bypass_xray_guard:
+    if not is_valid_xray:
         st.error(
-            f"**Invalid Chest Radiograph Rejected:** {guard_reason} "
-            "Please upload a frontal (PA/AP) chest X-ray, or enable **Bypass Non-Radiograph Guard** in the sidebar to override."
+            f"**Input Rejected by Validation Guard:** {guard_reason} "
+            "Please upload a valid frontal (PA/AP) chest X-ray, or enable **Bypass Non-Radiograph Guard** in the sidebar to override."
         )
-        st.image(img_pil, caption=f"Rejected: {uploaded_file.name}", width=320)
+        if img_pil is not None:
+            st.image(img_pil, caption=f"Rejected: {uploaded_file.name}", width=320)
         st.stop()
 
     with st.status("Stage 1: Predicting calibrated pathology probabilities → Stage 2: Evaluating uncertainty & Grad-CAM...", expanded=False) as status:
@@ -1107,10 +1146,11 @@ else:
         unsafe_allow_html=True,
     )
 
-    tab_diag, tab_uq, tab_flip, tab_bench = st.tabs([
+    tab_diag, tab_uq, tab_flip, tab_paired, tab_bench = st.tabs([
         "🩻 Probabilities & Lightbox",
         "📊 Uncertainty Gauges (3x)",
         "🔄 Left-Right Reversal Audit",
+        "⚖️ Paired View Comparison (AP/PA)",
         "📈 Study Benchmarks",
     ])
 
@@ -1215,7 +1255,7 @@ else:
             )
 
     # ==========================================
-    # TAB 3: LEFT-RIGHT REVERSAL AUDIT (CLASSIC GREEN & RED DELTAS)
+    # TAB 3: LEFT-RIGHT REVERSAL AUDIT
     # ==========================================
     with tab_flip:
         st.markdown("#### Anatomical Orientation & Left-Right Reversal Audit")
@@ -1284,7 +1324,147 @@ else:
                 st.dataframe(delta_df, hide_index=True, use_container_width=True)
 
     # ==========================================
-    # TAB 4: STUDY BENCHMARKS (DISTINCT VISIBLE CHART COLORS)
+    # TAB 4: PAIRED VIEW COMPARISON (FRONT AP vs. BACK PA OF SAME PERSON)
+    # ==========================================
+    paired_export_block = None
+    with tab_paired:
+        st.markdown("#### Same-Subject Opposite Projection Comparison (Front AP vs. Back PA)")
+        st.caption(
+            "Compare a front-of-chest (AP) radiograph against a back/posterior (PA) radiograph of the same person "
+            "to inspect projection shift (Δ%) and orientation Difference-in-Difference (ΔΔ%)."
+        )
+
+        with st.container(border=True):
+            compare_choice = st.radio(
+                "Do you want to compare the opposite projection (Front AP / Back PA) of the same person?",
+                options=[
+                    "No — keep single-view analysis only",
+                    "Yes — upload the opposite-side radiograph of the same person",
+                ],
+                index=0,
+                horizontal=True,
+            )
+
+        if compare_choice.startswith("Yes"):
+            c_view1, c_view2 = st.columns(2, gap="medium")
+            with c_view1:
+                primary_view_tag = st.selectbox(
+                    "Current Uploaded Scan Projection",
+                    options=["Front (AP — Anterior-Posterior)", "Back (PA — Posterior-Anterior)"],
+                    index=0,
+                )
+            with c_view2:
+                paired_view_tag = (
+                    "Back (PA — Posterior-Anterior)"
+                    if primary_view_tag.startswith("Front")
+                    else "Front (AP — Anterior-Posterior)"
+                )
+                st.text_input(
+                    "Paired Opposite Scan Projection",
+                    value=paired_view_tag,
+                    disabled=True,
+                )
+
+            paired_file = st.file_uploader(
+                f"Upload {paired_view_tag} Radiograph of Same Person (PNG / JPG)",
+                type=["png", "jpg", "jpeg"],
+                key="paired_opposite_view_uploader",
+            )
+
+            if paired_file is None:
+                st.info(
+                    f"Upload the **{paired_view_tag}** scan of the same subject above to compute per-pathology "
+                    "projection differences (Δ%) and Difference-in-Difference (ΔΔ%)."
+                )
+            else:
+                paired_bytes = paired_file.getvalue()
+                paired_pil, valid_paired, paired_reason = load_and_validate_image(
+                    paired_bytes, allow_non_xray_bypass=bypass_xray_guard
+                )
+
+                if not valid_paired:
+                    st.error(
+                        f"**Paired Input Rejected by Validation Guard:** {paired_reason} "
+                        "Please upload a valid frontal chest X-ray for the opposite view."
+                    )
+                    if paired_pil is not None:
+                        st.image(paired_pil, caption=f"Rejected: {paired_file.name}", width=320)
+                else:
+                    paired_res = cached_analysis(paired_bytes, False, models_by_seed, platt_ab)
+                    paired_rev_res = cached_analysis(paired_bytes, True, models_by_seed, platt_ab)
+
+                    p_probs = paired_res["cal_probs"]
+                    p_ts = paired_res["ts_unc_pct"]
+                    p_mc = paired_res["mc_unc_pct"]
+                    p_ens = paired_res["ens_unc_pct"]
+
+                    diff_probs_pct = (p_probs - probs) * 100.0
+                    shift_v1_pct = (rev_probs - probs) * 100.0
+                    shift_v2_pct = (paired_rev_res["cal_probs"] - p_probs) * 100.0
+                    did_pct = shift_v2_pct - shift_v1_pct
+
+                    p_col1, p_col2, p_col3 = st.columns([0.95, 0.95, 1.55], gap="medium")
+                    with p_col1:
+                        with st.container(border=True):
+                            st.markdown(
+                                f'<div class="panel-title"><span>View 1 ({primary_view_tag.split()[0]})</span>'
+                                f'<span style="font-size:0.76rem; color:{SILVER};">PRIMARY</span></div>',
+                                unsafe_allow_html=True,
+                            )
+                            st.image(img_pil, caption=uploaded_file.name, use_container_width=True)
+
+                    with p_col2:
+                        with st.container(border=True):
+                            st.markdown(
+                                f'<div class="panel-title"><span>View 2 ({paired_view_tag.split()[0]})</span>'
+                                f'<span style="font-size:0.76rem; color:{PERIWINKLE};">OPPOSITE</span></div>',
+                                unsafe_allow_html=True,
+                            )
+                            st.image(paired_pil, caption=paired_file.name, use_container_width=True)
+
+                    with p_col3:
+                        with st.container(border=True):
+                            pm1, pm2, pm3 = st.columns(3)
+                            pm1.metric("Temp. Scaling", f"{p_ts:.1f}%", f"{p_ts - ts_pct:+.1f}% vs View 1", delta_color="normal")
+                            pm2.metric("MC Dropout", f"{p_mc:.1f}%", f"{p_mc - mc_pct:+.1f}% vs View 1", delta_color="normal")
+                            pm3.metric("Ensemble", f"{p_ens:.1f}%", f"{p_ens - ens_pct:+.1f}% vs View 1", delta_color="normal")
+
+                            paired_df = pd.DataFrame({
+                                "Pathology": DISEASES,
+                                f"{primary_view_tag.split()[0]} (%)": np.round(probs * 100.0, 2),
+                                f"{paired_view_tag.split()[0]} (%)": np.round(p_probs * 100.0, 2),
+                                "View Diff Δ (%)": np.round(diff_probs_pct, 2),
+                                "Mirror DiD ΔΔ (%)": np.round(did_pct, 2),
+                            }).sort_values(f"{primary_view_tag.split()[0]} (%)", ascending=False)
+                            st.dataframe(paired_df, hide_index=True, use_container_width=True)
+
+                            st.caption(
+                                "**View Diff Δ (%):** Probability change between opposite projections of the same person. "
+                                "**Mirror DiD ΔΔ (%):** Difference-in-Difference comparing lateralization sensitivity across both views."
+                            )
+
+                    paired_export_block = {
+                        "primary_projection": primary_view_tag,
+                        "paired_projection": paired_view_tag,
+                        "paired_file": paired_file.name,
+                        "uncertainty_shift_pct": {
+                            "temp_scaling_delta": round(p_ts - ts_pct, 2),
+                            "mc_dropout_delta": round(p_mc - mc_pct, 2),
+                            "deep_ensemble_delta": round(p_ens - ens_pct, 2),
+                        },
+                        "per_pathology_comparison_pct": {
+                            DISEASES[i]: {
+                                "view_1": round(float(probs[i]) * 100.0, 3),
+                                "view_2": round(float(p_probs[i]) * 100.0, 3),
+                                "view_diff_delta": round(float(diff_probs_pct[i]), 3),
+                                "mirror_did_delta_delta": round(float(did_pct[i]), 3),
+                            }
+                            for i in range(len(DISEASES))
+                        },
+                    }
+
+    # ==========================================
+    # TAB 5: STUDY BENCHMARKS (DISTINCT VISIBLE CHART COLORS)
     # ==========================================
     with tab_bench:
         st.markdown("#### Calibration & Selective Localization Validation Benchmarks")
@@ -1417,6 +1597,9 @@ else:
             "decomposition_summary": uq_explanation,
         },
     }
+    if paired_export_block is not None:
+        report_payload["paired_opposite_projection_audit"] = paired_export_block
+
     st.download_button(
         label="📥 Export Clinical Triage Report (.JSON)",
         data=json.dumps(report_payload, indent=2),
