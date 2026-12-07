@@ -10,7 +10,7 @@ import altair as alt
 import cv2
 import numpy as np
 import pandas as pd
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, UnidentifiedImageError
 from pytorch_grad_cam import GradCAM
 from pytorch_grad_cam.utils.model_targets import ClassifierOutputTarget
 import streamlit as st
@@ -742,10 +742,8 @@ def run_all_uncertainty_methods(
 
 
 @st.cache_data(show_spinner=False)
-def cached_analysis(file_bytes: bytes, mirrored: bool, _models, _platt) -> dict:
+def cached_analysis(file_bytes: bytes, _models, _platt) -> dict:
     img = Image.open(io.BytesIO(file_bytes)).convert("RGB")
-    if mirrored:
-        img = ImageOps.mirror(img)
     _, tensor_img = preprocess_xray(img)
     return run_all_uncertainty_methods(tensor_img, _models, _platt, mc_passes=20)
 
@@ -753,15 +751,12 @@ def cached_analysis(file_bytes: bytes, mirrored: bool, _models, _platt) -> dict:
 @st.cache_data(show_spinner=False)
 def cached_gradcam_overlay(
     file_bytes: bytes,
-    mirrored: bool,
     target_idx: int,
     suppress_air: bool,
     alpha: float,
     _cam_model,
 ) -> np.ndarray:
     img = Image.open(io.BytesIO(file_bytes)).convert("RGB")
-    if mirrored:
-        img = ImageOps.mirror(img)
     img_np, tensor_img = preprocess_xray(img)
     _cam_model.eval()
     target_layers = [_cam_model.features[-1]]
@@ -1026,7 +1021,7 @@ else:
         st.stop()
 
     with st.status("Stage 1: Predicting calibrated pathology probabilities → Stage 2: Evaluating uncertainty & Grad-CAM...", expanded=False) as status:
-        res = cached_analysis(file_bytes, False, models_by_seed, platt_ab)
+        res = cached_analysis(file_bytes, models_by_seed, platt_ab)
         probs = res["cal_probs"]
         ts_pct = res["ts_unc_pct"]
         mc_pct = res["mc_unc_pct"]
@@ -1146,10 +1141,9 @@ else:
         unsafe_allow_html=True,
     )
 
-    tab_diag, tab_uq, tab_flip, tab_paired, tab_bench = st.tabs([
+    tab_diag, tab_uq, tab_paired, tab_bench = st.tabs([
         "🩻 Probabilities & Lightbox",
         "📊 Uncertainty Gauges (3x)",
-        "🔄 Left-Right Reversal Audit",
         "⚖️ Paired View Comparison (AP/PA)",
         "📈 Study Benchmarks",
     ])
@@ -1194,7 +1188,6 @@ else:
                     try:
                         overlay_uint8 = cached_gradcam_overlay(
                             file_bytes=file_bytes,
-                            mirrored=False,
                             target_idx=top_idx,
                             suppress_air=suppress_air,
                             alpha=cam_alpha,
@@ -1255,83 +1248,14 @@ else:
             )
 
     # ==========================================
-    # TAB 3: LEFT-RIGHT REVERSAL AUDIT
-    # ==========================================
-    with tab_flip:
-        st.markdown("#### Anatomical Orientation & Left-Right Reversal Audit")
-        st.caption(
-            "Evaluates spatial lateralization robustness by comparing canonical orientation against a horizontally mirrored radiograph."
-        )
-
-        rev_pil = ImageOps.mirror(img_pil)
-        rev_res = cached_analysis(file_bytes, True, models_by_seed, platt_ab)
-        rev_probs = rev_res["cal_probs"]
-
-        r1, r2, r3 = st.columns([0.95, 0.95, 1.4], gap="medium")
-        with r1:
-            with st.container(border=True):
-                title_left = "Original Radiograph" if is_normal else "Original Grad-CAM"
-                st.markdown(f'<div class="panel-title"><span>{title_left}</span><span style="font-size:0.76rem; color:{SILVER};">CANONICAL</span></div>', unsafe_allow_html=True)
-                if is_normal:
-                    st.image(img_pil, caption="Original Orientation (Normal Scan)", use_container_width=True)
-                else:
-                    try:
-                        orig_overlay = cached_gradcam_overlay(
-                            file_bytes=file_bytes,
-                            mirrored=False,
-                            target_idx=top_idx,
-                            suppress_air=suppress_air,
-                            alpha=cam_alpha,
-                            _cam_model=primary_cam_model,
-                        )
-                        st.image(orig_overlay, caption=f"Original ({DISEASES[top_idx]})", use_container_width=True)
-                    except Exception as exc:
-                        st.info(f"Unavailable: {exc}")
-
-        with r2:
-            with st.container(border=True):
-                title_right = "Mirrored Radiograph" if is_normal else "Mirrored Grad-CAM"
-                st.markdown(f'<div class="panel-title"><span>{title_right}</span><span style="font-size:0.76rem; color:{PERIWINKLE};">L/R FLIPPED</span></div>', unsafe_allow_html=True)
-                if is_normal:
-                    st.image(rev_pil, caption="Reversed L/R Orientation (Normal Scan)", use_container_width=True)
-                else:
-                    try:
-                        rev_overlay = cached_gradcam_overlay(
-                            file_bytes=file_bytes,
-                            mirrored=True,
-                            target_idx=top_idx,
-                            suppress_air=suppress_air,
-                            alpha=cam_alpha,
-                            _cam_model=primary_cam_model,
-                        )
-                        st.image(rev_overlay, caption=f"Reversed L/R ({DISEASES[top_idx]})", use_container_width=True)
-                    except Exception as exc:
-                        st.info(f"Unavailable: {exc}")
-
-        with r3:
-            with st.container(border=True):
-                m1, m2, m3 = st.columns(3)
-                m1.metric("Temp. Scaling", f"{rev_res['ts_unc_pct']:.1f}%", f"{rev_res['ts_unc_pct'] - ts_pct:+.1f}%", delta_color="normal")
-                m2.metric("MC Dropout", f"{rev_res['mc_unc_pct']:.1f}%", f"{rev_res['mc_unc_pct'] - mc_pct:+.1f}%", delta_color="normal")
-                m3.metric("Ensemble", f"{rev_res['ens_unc_pct']:.1f}%", f"{rev_res['ens_unc_pct'] - ens_pct:+.1f}%", delta_color="normal")
-
-                delta_df = pd.DataFrame({
-                    "Pathology": DISEASES,
-                    "Original (%)": np.round(probs * 100, 2),
-                    "Reversed (%)": np.round(rev_probs * 100, 2),
-                    "Shift (Δ%)": np.round((rev_probs - probs) * 100, 2),
-                }).sort_values("Original (%)", ascending=False)
-                st.dataframe(delta_df, hide_index=True, use_container_width=True)
-
-    # ==========================================
-    # TAB 4: PAIRED VIEW COMPARISON (FRONT AP vs. BACK PA OF SAME PERSON)
+    # TAB 3: PAIRED VIEW COMPARISON (FRONT AP vs. BACK PA OF SAME PERSON)
     # ==========================================
     paired_export_block = None
     with tab_paired:
         st.markdown("#### Same-Subject Opposite Projection Comparison (Front AP vs. Back PA)")
         st.caption(
             "Compare a front-of-chest (AP) radiograph against a back/posterior (PA) radiograph of the same person "
-            "to inspect projection shift (Δ%) and orientation Difference-in-Difference (ΔΔ%)."
+            "to inspect per-pathology probability differences (Δ%) and uncertainty shifts."
         )
 
         with st.container(border=True):
@@ -1374,7 +1298,7 @@ else:
             if paired_file is None:
                 st.info(
                     f"Upload the **{paired_view_tag}** scan of the same subject above to compute per-pathology "
-                    "projection differences (Δ%) and Difference-in-Difference (ΔΔ%)."
+                    "projection differences (Δ%) and uncertainty shifts."
                 )
             else:
                 paired_bytes = paired_file.getvalue()
@@ -1390,8 +1314,7 @@ else:
                     if paired_pil is not None:
                         st.image(paired_pil, caption=f"Rejected: {paired_file.name}", width=320)
                 else:
-                    paired_res = cached_analysis(paired_bytes, False, models_by_seed, platt_ab)
-                    paired_rev_res = cached_analysis(paired_bytes, True, models_by_seed, platt_ab)
+                    paired_res = cached_analysis(paired_bytes, models_by_seed, platt_ab)
 
                     p_probs = paired_res["cal_probs"]
                     p_ts = paired_res["ts_unc_pct"]
@@ -1399,9 +1322,6 @@ else:
                     p_ens = paired_res["ens_unc_pct"]
 
                     diff_probs_pct = (p_probs - probs) * 100.0
-                    shift_v1_pct = (rev_probs - probs) * 100.0
-                    shift_v2_pct = (paired_rev_res["cal_probs"] - p_probs) * 100.0
-                    did_pct = shift_v2_pct - shift_v1_pct
 
                     p_col1, p_col2, p_col3 = st.columns([0.95, 0.95, 1.55], gap="medium")
                     with p_col1:
@@ -1434,13 +1354,12 @@ else:
                                 f"{primary_view_tag.split()[0]} (%)": np.round(probs * 100.0, 2),
                                 f"{paired_view_tag.split()[0]} (%)": np.round(p_probs * 100.0, 2),
                                 "View Diff Δ (%)": np.round(diff_probs_pct, 2),
-                                "Mirror DiD ΔΔ (%)": np.round(did_pct, 2),
                             }).sort_values(f"{primary_view_tag.split()[0]} (%)", ascending=False)
                             st.dataframe(paired_df, hide_index=True, use_container_width=True)
 
                             st.caption(
-                                "**View Diff Δ (%):** Probability change between opposite projections of the same person. "
-                                "**Mirror DiD ΔΔ (%):** Difference-in-Difference comparing lateralization sensitivity across both views."
+                                "**View Diff Δ (%):** Calibrated probability shift between the opposite projection (View 2) "
+                                "and the primary scan (View 1) of the same person."
                             )
 
                     paired_export_block = {
@@ -1457,14 +1376,13 @@ else:
                                 "view_1": round(float(probs[i]) * 100.0, 3),
                                 "view_2": round(float(p_probs[i]) * 100.0, 3),
                                 "view_diff_delta": round(float(diff_probs_pct[i]), 3),
-                                "mirror_did_delta_delta": round(float(did_pct[i]), 3),
                             }
                             for i in range(len(DISEASES))
                         },
                     }
 
     # ==========================================
-    # TAB 5: STUDY BENCHMARKS (DISTINCT VISIBLE CHART COLORS)
+    # TAB 4: STUDY BENCHMARKS (DISTINCT VISIBLE CHART COLORS)
     # ==========================================
     with tab_bench:
         st.markdown("#### Calibration & Selective Localization Validation Benchmarks")
